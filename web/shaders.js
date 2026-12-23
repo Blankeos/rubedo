@@ -162,7 +162,7 @@ void main() {
     // Lit, with a little light coming back up through the liquid.
     vec3 lit = s * (ndl * .95 + .22) + s * .15 * (1. - ndv);
     // Glass on top.
-    lit += env(R) * (.05 + .55 * fres) + spec * 1.5;
+    lit += min(env(R), vec3(1.2)) * (.05 + .32 * fres) + spec * 1.3;
     // Rounded rim of the well.
     float rim = smoothstep(-.16, 0., edge);
     lit *= 1. - .45 * rim;
@@ -180,7 +180,7 @@ void main() {
       }
     }
     // When it comes right, every well lights up.
-    lit += base * uFlood * (1.4 + .6 * sin(uTime * 9. + vOffset.y * 2.));
+    lit += base * uFlood * (.55 + .25 * sin(uTime * 9. + vOffset.y * 2.));
     col = mix(col, lit, sticker);
   }
 
@@ -238,13 +238,13 @@ void main() {
   vec3 R = reflect(-V, N);
 
   vec3 deep = vec3(.05, .0015, .004);
-  vec3 col = deep * (.4 + .25 * uBeat + 3. * uFlood);
+  vec3 col = deep * (.4 + .25 * uBeat + 1.5 * uFlood);
   vec2 suv = gl_FragCoord.xy / uRes + N.xz * vec2(.05, .1);
   vec3 mirror = texture(uRefl, suv).rgb * uHasRefl;
   col += mirror * (.22 + .78 * fres) * .9;
   col += sky(R, uTime, uBeat) * fres * 1.3;
   col += vec3(1., .9, .8) * pow(max(dot(R, normalize(vec3(.42, .8, .5))), 0.), 300.) * 2.;
-  col += vec3(.9, .04, .03) * (glow + shock * 1.6);
+  col += vec3(.9, .04, .03) * (glow + shock * .9);
 
   // The cube's shadow, and the dark where the pool runs out.
   col *= 1. - .6 * smoothstep(3.6, .4, far) * (1. - .7 * uFlood);
@@ -370,7 +370,7 @@ void main() {
   // The tide: blood rising from the bottom of the screen and draining away again.
   float rise = smoothstep(.1, .9, uSince) * (1. - smoothstep(1.5, 4.6, uSince)) * step(uSince, 6.) * (1. - uCalm);
   if (rise > .001) {
-    float edge = rise * .3 + sin(uv.x * 9. + uTime * 2.2) * .012 + (fbm(vec2(uv.x * 6., uTime * .7)) - .5) * .05 - .02;
+    float edge = rise * .24 + sin(uv.x * 9. + uTime * 2.2) * .012 + (fbm(vec2(uv.x * 6., uTime * .7)) - .5) * .05 - .02;
     float under = smoothstep(.006, -.006, uv.y - edge);
     float lip = smoothstep(.02, 0., abs(uv.y - edge)) * rise;
     vec3 blood = vec3(.34, .006, .014) * (.55 + .6 * (uv.y / max(edge, .001)));

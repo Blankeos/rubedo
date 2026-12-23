@@ -48,7 +48,8 @@ async function main() {
   let buffer = null, fr = null;
   const frame = () => { if (buffer !== e.memory.buffer) { buffer = e.memory.buffer; fr = new Float32Array(buffer, pFr, nFr); } return fr; };
   e.rb_start(pSt, nSt, (Math.random() * 0xffffffff) >>> 0);
-  e.rb_zoom(pSt, nSt, 1.13); // a step back, to leave room for the words around the cube
+  // A step back on a wide screen, to leave room for the words; a step in on a tall one, where the cube is small.
+  e.rb_zoom(pSt, nSt, innerWidth < innerHeight ? 0.82 : 1.13);
 
   // The solver's tables take a moment, so they are filled just after the first picture.
   let tablesReady = false, wanted = null;
@@ -233,14 +234,19 @@ async function main() {
   });
 
   // ---- What the frame says, shown in words ----
-  const shown = { mode: -1, len: -1, pos: -1, play: -1, time: "", moves: -1, hint: -2, hist: -1, clock: null, busy: -1 };
+  const shown = { mode: -1, len: -1, pos: -1, play: -1, time: "", moves: -1, hint: -2, hist: -1, clock: null, showing: null };
   const hud = (f) => {
     const mode = f[F.MODE], len = f[F.SOL_LEN], pos = f[F.SOL_POS], play = f[F.SOL_PLAY];
     if (len !== shown.len) {
       shown.len = len; shown.pos = -1;
       $("moves").innerHTML = Array.from({ length: len }, (_, i) => `<li>${moveName(f[F.SOL + i])}</li>`).join("");
-      $("answer").hidden = len === 0;
-      $("tip").hidden = len !== 0;
+    }
+    // The solution and its controls are there only while it plays.
+    const showing = len > 0 && mode === MODE.SOLVING;
+    if (showing !== shown.showing) {
+      shown.showing = showing;
+      $("answer").hidden = !showing;
+      $("tip").hidden = showing;
     }
     if (pos !== shown.pos && len > 0) {
       shown.pos = pos;
