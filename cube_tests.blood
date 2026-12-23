@@ -1,0 +1,73 @@
+namespace rubedo
+
+test "four quarter turns of any face bring the cube back" {
+    for f in 0..6 {
+        let c = Cube.solved()
+        for n in 0..4 {
+            assert c.is_solved() == (n == 0)
+            c = c.turned(f * 3)
+            assert c.is_reachable()
+        }
+        assert c.is_solved()
+    }
+}
+
+test "a move and its undo cancel" {
+    let c = Cube.solved().turned(4).turned(8).turned(15)
+    for mv in 0..18 { assert c.turned(mv).turned(undo_of(mv)) == c }
+}
+
+test "half and three-quarter turns are repeated quarter turns" {
+    for f in 0..6 {
+        let q = Cube.solved().turned(f * 3)
+        assert Cube.solved().turned(f * 3 + 1) == q.turned(f * 3)
+        assert Cube.solved().turned(f * 3 + 2) == q.turned(f * 3).turned(f * 3)
+    }
+}
+
+/// How many times a sequence must repeat to come back.
+fn order(moves: [u64]) -> u64 {
+    let c = Cube.solved()
+    for n in 1..2000 {
+        for mv in moves { c = c.turned(mv) }
+        if c.is_solved() { return n }
+    }
+    0
+}
+
+test "known sequences have their known orders" {
+    // R U R' U' is 6, R U is 105, R U2 D' B D' is 1260 (the longest there is).
+    assert order([3u64, 0u64, 5u64, 2u64]) == 6
+    assert order([3u64, 0u64]) == 105
+    assert order([3u64, 1u64, 11u64, 15u64, 11u64]) == 1260
+}
+
+test "a solved cube shows one colour a face" {
+    let s = Cube.solved().stickers()
+    for i in 0..54 { assert s[i].to_u64() == i / 9 }
+}
+
+test "every state keeps nine stickers of each colour and its centres" {
+    let c = Cube.solved()
+    let r = Rng.seeded(7)
+    for _ in 0..200 {
+        c = c.turned(r.below(18))
+        let s = c.stickers()
+        let count: [u64; 6] = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64]
+        for i in 0..54 { count[s[i].to_u64()] = count[s[i].to_u64()] + 1 }
+        for k in 0..6 { assert count[k] == 9 && s[k * 9 + 4].to_u64() == k }
+    }
+}
+
+test "a swapped pair or a single twist cannot be reached" {
+    let c = Cube.solved()
+    c.co[0] = 1u8
+    assert !c.is_reachable()
+    let d = Cube.solved()
+    d.ep[0] = 1u8
+    d.ep[1] = 0u8
+    assert !d.is_reachable()
+    let e = Cube.solved()
+    e.eo[3] = 1u8
+    assert !e.is_reachable()
+}
