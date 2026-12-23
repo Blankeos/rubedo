@@ -1,0 +1,64 @@
+/// The cube boiled down to six small numbers, which is what makes a fast solver possible.
+/// Each is 0 for a solved cube.
+namespace rubedo
+
+pub const N_TWIST: u64 = 2187
+pub const N_FLIP: u64 = 2048
+pub const N_SLICE: u64 = 495
+pub const N_PERM: u64 = 40320
+pub const N_MID: u64 = 24
+
+/// How the corners are twisted, whatever their places.
+pub fn twist_of(c: Cube) -> u64 {
+    let t: u64 = 0
+    for i in 0..7 { t = t * 3 + c.co[i].to_u64() }
+    t
+}
+
+/// How the edges are flipped, whatever their places.
+pub fn flip_of(c: Cube) -> u64 {
+    let f: u64 = 0
+    for i in 0..11 { f = f * 2 + c.eo[i].to_u64() }
+    f
+}
+
+fn choose(n: u64, k: u64) -> u64 {
+    if k > n { return 0 }
+    let out: u64 = 1
+    for i in 0..k { out = out * (n - i) / (i + 1) }
+    out
+}
+
+/// Which four places hold the edges of the middle layer, whatever their order.
+pub fn slice_of(c: Cube) -> u64 {
+    let a: u64 = 0
+    let found: u64 = 0
+    for k in 0..12 {
+        let place = 11 - k
+        if c.ep[place] >= 8u8 {
+            a = a + choose(k, found + 1)
+            found = found + 1
+        }
+    }
+    a
+}
+
+/// The order of `n` values starting at `from`, as one number below `n!`.
+fn order_of(p: [u8], from: u64, n: u64) -> u64 {
+    let idx: u64 = 0
+    for i in 0..n {
+        let smaller: u64 = 0
+        for j in (i + 1)..n { if p[from + j] < p[from + i] { smaller = smaller + 1 } }
+        idx = idx * (n - i) + smaller
+    }
+    idx
+}
+
+/// The order of the eight corners.
+pub fn corners_of(c: Cube) -> u64 { order_of(c.cp, 0, 8) }
+
+/// The order of the eight top and bottom edges. Only means something once the middle layer holds its own edges.
+pub fn rim_of(c: Cube) -> u64 { order_of(c.ep, 0, 8) }
+
+/// The order of the four middle-layer edges, under the same condition.
+pub fn mid_of(c: Cube) -> u64 { order_of(c.ep, 8, 4) }
