@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070406">
+<meta name="description" content="A cube that bleeds. Shuffle it, then watch it solve itself.">
+<meta name="robots" content="noindex">
+<title>Rubedo</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="The cube. Drag it to turn a face, drag beside it to look around." tabindex="0"></canvas>
+
+<header class="top">
+  <h1 class="brand">Rubedo</h1>
+  <div class="clock" id="clock" hidden>
+    <span class="time" id="time">0:00.00</span>
+    <span class="count" id="count">0 moves</span>
+  </div>
+  <div class="tools">
+    <button class="icon" id="sound" aria-label="Sound" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="cross" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
+    <button class="icon" id="more" aria-label="Settings" aria-expanded="false" aria-controls="panel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+    </button>
+  </div>
+</header>
+
+<p class="tip" id="tip">Drag the cube to turn a face. Drag beside it to look around.</p>
+<p class="toast" id="toast" role="status" aria-live="polite"></p>
+
+<section class="answer" id="answer" aria-label="The solution" hidden>
+  <ol class="moves" id="moves"></ol>
+  <div class="transport">
+    <button class="icon" id="back" aria-label="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6v12M19 6l-9 6 9 6z"/></svg></button>
+    <button class="icon strong" id="play" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M8 6v12M16 6v12"/><path class="go" d="M8 5l11 7-11 7z"/></svg></button>
+    <button class="icon" id="forward" aria-label="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M5 6l9 6-9 6z"/></svg></button>
+    <button class="chip" id="speed" aria-label="Speed">1×</button>
+  </div>
+</section>
+
+<footer class="bar" id="bar">
+  <button class="ghost" id="undo" disabled>Undo</button>
+  <button class="line" id="shuffle">Shuffle</button>
+  <button class="fill" id="solve">Solve</button>
+  <button class="ghost" id="hint">Hint</button>
+</footer>
+
+<aside class="panel" id="panel" aria-label="Settings" hidden>
+  <div class="row"><label for="patterns">Marks on colours</label><input type="checkbox" class="switch" id="patterns"></div>
+  <div class="row"><label for="calm">Calm motion</label><input type="checkbox" class="switch" id="calm"></div>
+  <div class="row">
+    <label for="quality">Detail</label>
+    <select id="quality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+  </div>
+  <hr>
+  <div class="row">
+    <label for="seed">Scramble</label>
+    <span class="seed"><input id="seed" inputmode="latin" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="7" placeholder="code"><button class="chip" id="seedGo">Play</button><button class="chip" id="seedCopy">Copy link</button></span>
+  </div>
+  <hr>
+  <h2>Best times</h2>
+  <ol class="best" id="best"><li class="none">None yet. Shuffle, then solve it yourself.</li></ol>
+  <hr>
+  <h2>Keys</h2>
+  <dl class="keys">
+    <dt><kbd>U</kbd> <kbd>R</kbd> <kbd>F</kbd> <kbd>D</kbd> <kbd>L</kbd> <kbd>B</kbd></dt><dd>Turn a face. Hold Shift to turn it back.</dd>
+    <dt><kbd>Space</kbd></dt><dd>Shuffle, or pause the solution</dd>
+    <dt><kbd>Enter</kbd></dt><dd>Solve</dd>
+    <dt><kbd>Z</kbd> <kbd>H</kbd> <kbd>M</kbd></dt><dd>Undo, hint, mute</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Look around</dd>
+  </dl>
+</aside>
+
+<p class="fail" id="fail" hidden></p>
+<script type="module" src="main.js"></script>
+</body>
+</html>
