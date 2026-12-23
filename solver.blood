@@ -1,0 +1,127 @@
+/// A two-stage solver, after Herbert Kociemba. Stage one twists and flips every piece the right
+/// way and brings the middle layer's edges home; stage two finishes using only moves that keep
+/// that true. It keeps looking for a shorter answer until it is short enough or out of patience.
+namespace rubedo
+
+/// No face yet. Far from any real face, so that `face + 3` never meets it.
+const NO_FACE: u64 = 99
+
+pub struct Hunt {
+    start: Cube
+    path: Vec<u8>
+    best: Vec<u8>
+    found: bool
+    /// Stop as soon as an answer is this short.
+    enough: u64
+    /// Positions looked at, and how many to look at before settling for the best so far.
+    looked: u64
+    patience: u64
+    /// Always look at this many, so that a cube two turns from solved gets two turns, not a detour.
+    least: u64
+}
+
+/// Whether `face` may follow `last`: never the same face twice, and opposite faces in one order only.
+fn may_follow(face: u64, last: u64) -> bool { face != last && face + 3 != last }
+
+fn is_late(mv: u64) -> bool { mv < 3 || (mv >= 9 && mv < 12) || mv % 3 == 1 }
+
+fn limit(h: Hunt) -> u64 { if h.found { h.best.len() } else { 99 } }
+
+/// Stage two, from a cube already in the second stage. True when it reaches solved in exactly `left` moves.
+fn late(moves: [u16], far: [u8], mut h: Hunt, corners: u64, rim: u64, mid: u64, left: u64, last: u64) -> bool {
+    if left == 0 { return corners == 0 && rim == 0 && mid == 0 }
+    for k in 0..10 {
+        let mv = LATE[k].to_u64()
+        if may_follow(mv / 3, last) {
+            let c = moves[M_CORNERS + corners * 10 + k].to_u64()
+            let r = moves[M_RIM + rim * 10 + k].to_u64()
+            let m = moves[M_MID + mid * 10 + k].to_u64()
+            let need = std.num.max(far[P_CORNERS + c * N_MID + m], far[P_RIM + r * N_MID + m]).to_u64()
+            if need < left {
+                h.path.push(mv.to_u8())
+                h.looked = h.looked + 1
+                if late(moves, far, mut h, c, r, m, left - 1, mv / 3) { return true }
+                let _ = h.path.pop() ?? 0u8
+            }
+        }
+    }
+    false
+}
+
+/// Tries to finish from the end of a stage-one path. True when the hunt should stop.
+fn finish(moves: [u16], far: [u8], mut h: Hunt, last: u64) -> bool {
+    let c = h.start
+    for mv in h.path { c = c.turned(mv.to_u64()) }
+    let corners = corners_of(c)
+    let rim = rim_of(c)
+    let mid = mid_of(c)
+    let done = h.path.len()
+    // Only an answer shorter than the best is worth having.
+    if done >= limit(h) { return false }
+    let room = std.num.min(limit(h) - 1 - done, 11)
+    let need = std.num.max(far[P_CORNERS + corners * N_MID + mid], far[P_RIM + rim * N_MID + mid]).to_u64()
+    for depth in need..=room {
+        if late(moves, far, mut h, corners, rim, mid, depth, last) {
+            h.best = h.path.clone()
+            h.found = true
+            h.path.truncate(done)
+            return h.best.len() <= h.enough && h.looked > h.least
+        }
+    }
+    false
+}
+
+/// Stage one, exactly `left` more moves. True when the hunt should stop.
+fn early(moves: [u16], far: [u8], mut h: Hunt, twist: u64, flip: u64, slice: u64, left: u64, last: u64) -> bool {
+    if left == 0 {
+        if twist == 0 && flip == 0 && slice == 0 { return finish(moves, far, mut h, last) }
+        return false
+    }
+    for mv in 0..18 {
+        // A path that ends on a stage-two move was already tried one move shorter.
+        if may_follow(mv / 3, last) && !(left == 1 && is_late(mv)) {
+            let t = moves[M_TWIST + twist * 18 + mv].to_u64()
+            let f = moves[M_FLIP + flip * 18 + mv].to_u64()
+            let s = moves[M_SLICE + slice * 18 + mv].to_u64()
+            let need = std.num.max(far[P_TWIST + s * N_TWIST + t], far[P_FLIP + s * N_FLIP + f]).to_u64()
+            if need < left {
+                h.path.push(mv.to_u8())
+                h.looked = h.looked + 1
+                if early(moves, far, mut h, t, f, s, left - 1, mv / 3) { return true }
+                let _ = h.path.pop() ?? 0u8
+                if h.found && h.looked > h.patience { return true }
+            }
+        }
+    }
+    false
+}
+
+/// The moves that solve `c`, at most `enough` long when that can be found within `patience`
+/// positions, otherwise the shortest found. Empty for a solved cube. `c` must be reachable.
+pub fn solve(moves: [u16], far: [u8], c: Cube, enough: u64, patience: u64) -> Vec<u8> {
+    let h = Hunt { start: c, path: [], best: [], found: false, enough, looked: 0, patience, least: 20000 }
+    let twist = twist_of(c)
+    let flip = flip_of(c)
+    let slice = slice_of(c)
+    let need = std.num.max(far[P_TWIST + slice * N_TWIST + twist], far[P_FLIP + slice * N_FLIP + flip]).to_u64()
+    for depth in need..30 {
+        if depth >= limit(h) { break }
+        if early(moves, far, mut h, twist, flip, slice, depth, NO_FACE) { break }
+    }
+    h.best
+}
+
+/// A scramble of `n` random moves that never turns one face twice running.
+pub fn scramble(seed: u64, n: u64) -> Vec<u8> {
+    let r = Rng.seeded(seed)
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let last = NO_FACE
+    while out.len() < n {
+        let mv = r.below(18)
+        if may_follow(mv / 3, last) {
+            out.push(mv.to_u8())
+            last = mv / 3
+        }
+    }
+    out
+}
