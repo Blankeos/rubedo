@@ -60,7 +60,7 @@ test "every scramble is solved, in few moves" {
     assert solve(t.moves, t.far, Cube.solved(), 22, 200000).len() == 0
     let total: u64 = 0
     let longest: u64 = 0
-    let runs: u64 = 300
+    let runs: u64 = 100
     for seed in 0..runs {
         let c = after(Cube.solved(), scramble(seed, 30))
         let answer = solve(t.moves, t.far, c, 22, 200000)

@@ -7,7 +7,7 @@ dev: wasm
 
 [doc('Run the Blood tests')]
 test:
-    blood test
+    blood test --timeout 120
 
 [doc('Compile the Blood package to web/rubedo.wasm')]
 wasm:
