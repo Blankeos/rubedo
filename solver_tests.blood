@@ -1,0 +1,99 @@
+namespace rubedo
+
+struct Tables { moves: Vec<u16>, far: Vec<u8> }
+
+fn tables() -> Tables {
+    let moves: Vec<u16> = Vec.with_capacity(MOVES_LEN)
+    for _ in 0..MOVES_LEN { moves.push(0u16) }
+    let far: Vec<u8> = Vec.with_capacity(FAR_LEN)
+    for _ in 0..FAR_LEN { far.push(0u8) }
+    fill_all_moves(mut moves)
+    fill_all_far(moves, mut far)
+    Tables { moves, far }
+}
+
+fn after(c: Cube, moves: [u8]) -> Cube {
+    let out = c
+    for mv in moves { out = out.turned(mv.to_u64()) }
+    out
+}
+
+test "the numbers are zero when solved and stay in range" {
+    let c = Cube.solved()
+    assert twist_of(c) == 0 && flip_of(c) == 0 && slice_of(c) == 0
+    assert corners_of(c) == 0 && rim_of(c) == 0 && mid_of(c) == 0
+    let r = Rng.seeded(3)
+    for _ in 0..500 {
+        c = c.turned(r.below(18))
+        assert twist_of(c) < N_TWIST && flip_of(c) < N_FLIP && slice_of(c) < N_SLICE && corners_of(c) < N_PERM
+    }
+}
+
+test "the tables agree with the cube, and nothing is further than known" {
+    let t = tables()
+    let c = Cube.solved()
+    let r = Rng.seeded(11)
+    for _ in 0..300 {
+        let mv = r.below(18)
+        let d = c.turned(mv)
+        assert t.moves[M_TWIST + twist_of(c) * 18 + mv].to_u64() == twist_of(d)
+        assert t.moves[M_FLIP + flip_of(c) * 18 + mv].to_u64() == flip_of(d)
+        assert t.moves[M_SLICE + slice_of(c) * 18 + mv].to_u64() == slice_of(d)
+        c = d
+    }
+    // Stage one never needs more than 12 moves, stage two never more than 18.
+    let worst: u8 = 0u8
+    for i in 0..P_CORNERS { worst = std.num.max(worst, t.far[i]) }
+    assert worst <= 12u8
+    for i in P_CORNERS..FAR_LEN { assert t.far[i] <= 18u8 }
+}
+
+test "scrambles are repeatable and never turn a face twice running" {
+    assert scramble(42, 25) == scramble(42, 25)
+    assert scramble(42, 25) != scramble(43, 25)
+    let s = scramble(9, 200)
+    for i in 1..200 { assert s[i] / 3u8 != s[i - 1] / 3u8 }
+}
+
+test "every scramble is solved, in few moves" {
+    let t = tables()
+    assert solve(t.moves, t.far, Cube.solved(), 22, 200000).len() == 0
+    let total: u64 = 0
+    let longest: u64 = 0
+    let runs: u64 = 300
+    for seed in 0..runs {
+        let c = after(Cube.solved(), scramble(seed, 30))
+        let answer = solve(t.moves, t.far, c, 22, 200000)
+        assert after(c, answer).is_solved()
+        total = total + answer.len()
+        longest = std.num.max(longest, answer.len())
+    }
+    dbg(total * 100 / runs)
+    dbg(longest)
+    assert longest <= 24
+}
+
+test "short scrambles and hand-made states are solved too" {
+    let t = tables()
+    for mv in 0..18 {
+        let answer = solve(t.moves, t.far, Cube.solved().turned(mv), 22, 200000)
+        assert answer.len() == 1 && answer[0].to_u64() == undo_of(mv)
+    }
+    // The superflip: every edge flipped in place. It needs 20 moves at best.
+    let flipped = Cube.solved()
+    for i in 0..12 { flipped.eo[i] = 1u8 }
+    assert flipped.is_reachable()
+    let answer = solve(t.moves, t.far, flipped, 22, 200000)
+    assert after(flipped, answer).is_solved() && answer.len() >= 20
+}
+
+test "a few turns from solved takes no more turns back" {
+    let t = tables()
+    for seed in 0..40 {
+        for n in 2..6 {
+            let c = after(Cube.solved(), scramble(seed, n))
+            let answer = solve(t.moves, t.far, c, 22, 200000)
+            assert after(c, answer).is_solved() && answer.len() <= n
+        }
+    }
+}
