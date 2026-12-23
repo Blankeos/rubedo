@@ -1,0 +1,69 @@
+/// What the page calls. Arrays arrive as a pointer and a length; the page owns them all.
+namespace rubedo
+
+@export("rb_state_len") pub fn x_state_len() -> u32 { STATE_LEN.to_u32() }
+@export("rb_frame_len") pub fn x_frame_len() -> u32 { FRAME_LEN.to_u32() }
+@export("rb_moves_len") pub fn x_moves_len() -> u32 { MOVES_LEN.to_u32() }
+@export("rb_far_len") pub fn x_far_len() -> u32 { FAR_LEN.to_u32() }
+
+@export("rb_start") pub fn x_start(mut st: [f32], seed: u32) { if st.len() >= STATE_LEN { start(mut st, seed.to_u64()) } }
+
+@export("rb_tick") pub fn x_tick(mut st: [f32], dt: f32, aspect: f32, mut fr: [f32]) {
+    if st.len() >= STATE_LEN && fr.len() >= FRAME_LEN { tick(mut st, dt, aspect, mut fr) }
+}
+
+@export("rb_move") pub fn x_move(mut st: [f32], mv: u32) { if mv < 18u32 { ask_move(mut st, mv.to_u64()) } }
+@export("rb_shuffle") pub fn x_shuffle(mut st: [f32], seed: u32) { ask_shuffle(mut st, seed.to_u64()) }
+@export("rb_undo") pub fn x_undo(mut st: [f32]) { ask_undo(mut st) }
+@export("rb_play") pub fn x_play(mut st: [f32], on: u32) { ask_play(mut st, on != 0u32) }
+@export("rb_step") pub fn x_step(mut st: [f32], back: u32) { ask_step(mut st, back != 0u32) }
+@export("rb_speed") pub fn x_speed(mut st: [f32], speed: f32) { set_speed(mut st, speed) }
+@export("rb_calm") pub fn x_calm(mut st: [f32], on: u32) { set_calm(mut st, on != 0u32) }
+@export("rb_zoom") pub fn x_zoom(mut st: [f32], by: f32) { ask_zoom(mut st, by) }
+@export("rb_orbit") pub fn x_orbit(mut st: [f32], dx: f32, dy: f32) { ask_orbit(mut st, dx, dy) }
+
+@export("rb_down") pub fn x_down(mut st: [f32], x: f32, y: f32) -> u32 { if finger_down(mut st, x, y) { 1u32 } else { 0u32 } }
+@export("rb_drag") pub fn x_drag(mut st: [f32], x: f32, y: f32) { finger_move(mut st, x, y) }
+@export("rb_up") pub fn x_up(mut st: [f32], keep: u32) { finger_up(mut st, keep != 0u32) }
+
+/// The cube as 40 bytes, to hand to the solver.
+@export("rb_cube") pub fn x_cube(st: [f32], mut out: [u8]) {
+    if st.len() < STATE_LEN || out.len() < 40 { return }
+    for i in 0..40 { out[i] = whole(st[S_CUBE + i]).to_u8() }
+}
+
+/// Takes an answer from the solver. 1 when it fits the cube and was accepted.
+@export("rb_answer") pub fn x_answer(mut st: [f32], answer: [u8], hint: u32) -> u32 {
+    if take_answer(mut st, answer, hint != 0u32) { 1u32 } else { 0u32 }
+}
+
+/// Fills the solver's tables. Called once, off the page's main thread.
+@export("rb_tables") pub fn x_tables(mut moves: [u16], mut far: [u8]) {
+    if moves.len() < MOVES_LEN || far.len() < FAR_LEN { return }
+    fill_all_moves(mut moves)
+    fill_all_far(moves, mut far)
+}
+
+fn cube_from(bytes: [u8]) -> Cube {
+    let c = Cube.solved()
+    for i in 0..8 {
+        c.cp[i] = bytes[i]
+        c.co[i] = bytes[8 + i]
+    }
+    for i in 0..12 {
+        c.ep[i] = bytes[16 + i]
+        c.eo[i] = bytes[28 + i]
+    }
+    c
+}
+
+/// Solves a cube of 40 bytes into `out`. Returns the number of moves, or 255 for a cube that cannot be solved.
+@export("rb_solve") pub fn x_solve(moves: [u16], far: [u8], cube: [u8], enough: u32, patience: u32, mut out: [u8]) -> u32 {
+    if moves.len() < MOVES_LEN || far.len() < FAR_LEN || cube.len() < 40 { return 255u32 }
+    let c = cube_from(cube)
+    if !c.is_reachable() { return 255u32 }
+    let answer = solve(moves, far, c, enough.to_u64(), patience.to_u64())
+    if answer.len() > out.len() { return 255u32 }
+    for i in 0..answer.len() { out[i] = answer[i] }
+    answer.len().to_u32()
+}
