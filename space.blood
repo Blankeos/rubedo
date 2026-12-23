@@ -1,0 +1,81 @@
+/// Points, directions and where things sit on the cube. x runs to the right face, y up, z to the front.
+namespace rubedo
+
+@derive(Copy, Eq)
+pub struct V3 { x: f32, y: f32, z: f32 }
+
+pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+pub fn V3.plus(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+pub fn V3.minus(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+pub fn V3.times(a: V3, k: f32) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
+pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn V3.cross(a: V3, b: V3) -> V3 { v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+pub fn V3.length(a: V3) -> f32 { std.f32.sqrt(a.dot(a)) }
+pub fn V3.unit(a: V3) -> V3 {
+    let l = a.length()
+    if l < 0.000001 { v3(0.0, 0.0, 0.0) } else { a.times(1.0 / l) }
+}
+/// One of x, y, z by number.
+pub fn V3.along(a: V3, axis: u64) -> f32 { if axis == 0 { a.x } else if axis == 1 { a.y } else { a.z } }
+
+pub fn axis_dir(axis: u64) -> V3 {
+    if axis == 0 { v3(1.0, 0.0, 0.0) } else if axis == 1 { v3(0.0, 1.0, 0.0) } else { v3(0.0, 0.0, 1.0) }
+}
+
+/// The way a face looks, outwards.
+pub fn face_out(face: u64) -> V3 {
+    match face {
+        0 => v3(0.0, 1.0, 0.0)
+        1 => v3(1.0, 0.0, 0.0)
+        2 => v3(0.0, 0.0, 1.0)
+        3 => v3(0.0, -1.0, 0.0)
+        4 => v3(-1.0, 0.0, 0.0)
+        _ => v3(0.0, 0.0, -1.0)
+    }
+}
+
+/// Reading a face like a page: the way its columns run.
+fn face_across(face: u64) -> V3 {
+    match face {
+        1 => v3(0.0, 0.0, -1.0)
+        4 => v3(0.0, 0.0, 1.0)
+        5 => v3(-1.0, 0.0, 0.0)
+        _ => v3(1.0, 0.0, 0.0)
+    }
+}
+
+/// And the way its rows run.
+fn face_down(face: u64) -> V3 {
+    match face {
+        0 => v3(0.0, 0.0, 1.0)
+        3 => v3(0.0, 0.0, -1.0)
+        _ => v3(0.0, -1.0, 0.0)
+    }
+}
+
+/// The face that looks along an axis, forwards or backwards.
+pub fn face_of(axis: u64, forwards: bool) -> u64 {
+    if axis == 0 { if forwards { 1 } else { 4 } } else if axis == 1 { if forwards { 0 } else { 3 } } else if forwards { 2 } else { 5 }
+}
+
+/// The middle of the small cube a sticker sits on. Each coordinate is -1, 0 or 1.
+pub fn sticker_home(sticker: u64) -> V3 requires sticker < 54 {
+    let face = sticker / 9
+    let row = (sticker % 9 / 3).to_f32() - 1.0
+    let col = (sticker % 3).to_f32() - 1.0
+    face_out(face).plus(face_across(face).times(col)).plus(face_down(face).times(row))
+}
+
+/// A direction after one clockwise quarter turn of `face`, seen from outside.
+pub fn quarter_turned(face: u64, p: V3) -> V3 {
+    let n = face_out(face)
+    n.times(n.dot(p)).minus(n.cross(p))
+}
+
+/// The small cubes are numbered 0 to 26 by place; 13 is the hidden middle.
+pub fn cubie_at(p: V3) -> u64 {
+    let x = (p.x + 1.5).to_i64().to_u64()
+    let y = (p.y + 1.5).to_i64().to_u64()
+    let z = (p.z + 1.5).to_i64().to_u64()
+    x + y * 3 + z * 9
+}
