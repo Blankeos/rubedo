@@ -1,0 +1,38 @@
+namespace rubedo
+
+/// The sticker that sits at `home` facing `out`.
+fn sticker_facing(home: V3, out: V3) -> u64 {
+    for s in 0..54 {
+        if sticker_home(s) == home && face_out(s / 9) == out { return s }
+    }
+    99
+}
+
+test "turning the drawn stickers matches turning the model" {
+    for face in 0..6 {
+        let before = Cube.solved().turned(4).turned(6).turned(17).turned(9)
+        let old = before.stickers()
+        let new = before.turned(face * 3).stickers()
+        let n = face_out(face)
+        for s in 0..54 {
+            let home = sticker_home(s)
+            if home.dot(n) > 0.5 {
+                let to = sticker_facing(quarter_turned(face, home), quarter_turned(face, face_out(s / 9)))
+                assert to < 54 && new[to] == old[s]
+            } else {
+                assert new[s] == old[s]
+            }
+        }
+    }
+}
+
+test "every small cube but the middle carries stickers, corners three" {
+    let count: Vec<u64> = []
+    for _ in 0..27 { count.push(0) }
+    for s in 0..54 { count[cubie_at(sticker_home(s))] = count[cubie_at(sticker_home(s))] + 1 }
+    assert count[13] == 0
+    assert count[0] == 3 && count[26] == 3 && count[1] == 2 && count[4] == 1
+    let total: u64 = 0
+    for i in 0..27 { total = total + count[i] }
+    assert total == 54
+}
