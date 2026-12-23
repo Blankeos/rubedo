@@ -1,0 +1,108 @@
+/// The solver's lookup tables: where each move takes each number, and how far each pair of
+/// numbers is from solved. They are worked out once, in under a second, and never change.
+namespace rubedo
+
+/// The moves that keep the cube inside the second stage: U U2 U' D D2 D' R2 F2 L2 B2.
+pub const LATE: [u8; 10] = [0u8, 1u8, 2u8, 9u8, 10u8, 11u8, 4u8, 7u8, 13u8, 16u8]
+
+// Where each table starts in the two buffers.
+pub const M_TWIST: u64 = 0
+pub const M_FLIP: u64 = 39366
+pub const M_SLICE: u64 = 76230
+pub const M_CORNERS: u64 = 85140
+pub const M_RIM: u64 = 488340
+pub const M_MID: u64 = 891540
+pub const MOVES_LEN: u64 = 891780
+
+pub const P_TWIST: u64 = 0
+pub const P_FLIP: u64 = 1082565
+pub const P_CORNERS: u64 = 2096325
+pub const P_RIM: u64 = 3064005
+pub const FAR_LEN: u64 = 4031685
+
+const UNSEEN: u8 = 255u8
+
+fn number(kind: u64, c: Cube) -> u64 {
+    match kind {
+        0 => twist_of(c)
+        1 => flip_of(c)
+        2 => slice_of(c)
+        3 => corners_of(c)
+        4 => rim_of(c)
+        _ => mid_of(c)
+    }
+}
+
+/// Fills one move table by walking outwards from the solved cube, keeping one example cube per number.
+fn fill_moves(kind: u64, size: u64, late: bool, at: u64, mut out: [u16]) {
+    let per: u64 = if late { 10 } else { 18 }
+    let example: Vec<Cube> = Vec.with_capacity(size)
+    let seen: Vec<bool> = Vec.with_capacity(size)
+    for _ in 0..size {
+        example.push(Cube.solved())
+        seen.push(false)
+    }
+    let queue: Vec<u32> = Vec.with_capacity(size)
+    queue.push(0u32)
+    seen[0] = true
+    let head: u64 = 0
+    while head < queue.len() {
+        let x = queue[head].to_u64()
+        head = head + 1
+        let c = example[x]
+        for k in 0..per {
+            let mv = if late { LATE[k].to_u64() } else { k }
+            let d = c.turned(mv)
+            let y = number(kind, d)
+            out[at + x * per + k] = y.to_u16()
+            if !seen[y] {
+                seen[y] = true
+                example[y] = d
+                queue.push(y.to_u32())
+            }
+        }
+    }
+}
+
+/// Fills `out` with every move table. It must hold `MOVES_LEN` numbers.
+pub fn fill_all_moves(mut out: [u16]) requires out.len() >= MOVES_LEN {
+    fill_moves(0, N_TWIST, false, M_TWIST, mut out)
+    fill_moves(1, N_FLIP, false, M_FLIP, mut out)
+    fill_moves(2, N_SLICE, false, M_SLICE, mut out)
+    fill_moves(3, N_PERM, true, M_CORNERS, mut out)
+    fill_moves(4, N_PERM, true, M_RIM, mut out)
+    fill_moves(5, N_MID, true, M_MID, mut out)
+}
+
+/// Fills one distance table for pairs `(a, b)` stored at `a * nb + b`: the fewest moves that bring both to 0.
+fn fill_far(moves: [u16], ma: u64, mb: u64, na: u64, nb: u64, per: u64, at: u64, mut out: [u8]) {
+    let size = na * nb
+    for i in 0..size { out[at + i] = UNSEEN }
+    out[at] = 0u8
+    loop (depth: u8 = 0u8) {
+        let grew = false
+        for i in 0..size {
+            if out[at + i] == depth {
+                let a = i / nb
+                let b = i % nb
+                for k in 0..per {
+                    let j = moves[ma + a * per + k].to_u64() * nb + moves[mb + b * per + k].to_u64()
+                    if out[at + j] == UNSEEN {
+                        out[at + j] = depth + 1u8
+                        grew = true
+                    }
+                }
+            }
+        }
+        if !grew { break }
+        continue(depth + 1u8)
+    }
+}
+
+/// Fills `out` with every distance table, from finished move tables. It must hold `FAR_LEN` bytes.
+pub fn fill_all_far(moves: [u16], mut out: [u8]) requires moves.len() >= MOVES_LEN && out.len() >= FAR_LEN {
+    fill_far(moves, M_SLICE, M_TWIST, N_SLICE, N_TWIST, 18, P_TWIST, mut out)
+    fill_far(moves, M_SLICE, M_FLIP, N_SLICE, N_FLIP, 18, P_FLIP, mut out)
+    fill_far(moves, M_CORNERS, M_MID, N_PERM, N_MID, 10, P_CORNERS, mut out)
+    fill_far(moves, M_RIM, M_MID, N_PERM, N_MID, 10, P_RIM, mut out)
+}
