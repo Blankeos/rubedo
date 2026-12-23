@@ -1,0 +1,166 @@
+namespace rubedo
+
+struct Game { st: Vec<f32>, fr: Vec<f32> }
+
+fn game() -> Game {
+    let st: Vec<f32> = []
+    for _ in 0..STATE_LEN { st.push(0.0) }
+    let fr: Vec<f32> = []
+    for _ in 0..FRAME_LEN { fr.push(0.0) }
+    start(mut st, 5)
+    Game { st, fr }
+}
+
+/// Runs for some seconds at 60 frames a second. Returns how often the cube was reported solved.
+fn run(mut g: Game, seconds: f32) -> f32 {
+    let solved: f32 = 0.0
+    for _ in 0..(seconds * 60.0).to_i64().to_u64() {
+        tick(mut g.st, 0.016667, 1.6, mut g.fr)
+        solved = solved + g.fr[F_EV + EV_SOLVED]
+    }
+    solved
+}
+
+test "a shuffle plays the seed's scramble and arms the timer" {
+    let g = game()
+    ask_shuffle(mut g.st, 77)
+    let _ = run(mut g, 6.0)
+    assert read_cube(g.st) == after(Cube.solved(), scramble(77, 25))
+    assert g.fr[F_MODE] == RACING && g.fr[F_ARMED] == 1.0 && g.fr[F_TIMER_ON] == 0.0 && g.fr[F_BUSY] == 0.0
+}
+
+test "the timer starts with the first turn, and undo takes turns back" {
+    let g = game()
+    ask_shuffle(mut g.st, 3)
+    let _ = run(mut g, 6.0)
+    let scrambled = read_cube(g.st)
+    ask_move(mut g.st, 4)
+    ask_move(mut g.st, 15)
+    let _ = run(mut g, 1.5)
+    assert read_cube(g.st) == scrambled.turned(4).turned(15)
+    assert g.fr[F_TIMER_ON] == 1.0 && g.fr[F_MOVES] == 2.0 && g.fr[F_ELAPSED] > 0.5
+    ask_undo(mut g.st)
+    let _ = run(mut g, 1.0)
+    ask_undo(mut g.st)
+    let _ = run(mut g, 1.0)
+    assert read_cube(g.st) == scrambled && g.fr[F_HIST] == 0.0
+}
+
+test "the solver's answer plays to a solved cube and is celebrated once" {
+    let t = tables()
+    let g = game()
+    ask_shuffle(mut g.st, 12)
+    let _ = run(mut g, 6.0)
+    let answer = solve(t.moves, t.far, read_cube(g.st), 22, 200000)
+    assert !take_answer(mut g.st, [3u8, 4u8], false)
+    assert take_answer(mut g.st, answer, false)
+    let solved = run(mut g, 14.0)
+    assert read_cube(g.st).is_solved() && solved == 2.0
+    assert g.fr[F_MODE] == FREE && g.fr[F_SOL_POS] == g.fr[F_SOL_LEN]
+}
+
+test "solving by hand, unaided, is the player's own" {
+    let g = game()
+    ask_shuffle(mut g.st, 12)
+    let _ = run(mut g, 6.0)
+    let back = scramble(12, 25)
+    let solved: f32 = 0.0
+    for k in 0..25 {
+        ask_move(mut g.st, undo_of(back[24 - k].to_u64()))
+        solved = solved + run(mut g, 0.5)
+    }
+    assert read_cube(g.st).is_solved() && solved == 1.0 && g.fr[F_TIMER_ON] == 0.0 && g.fr[F_MOVES] == 25.0
+}
+
+test "the answer can be stepped through both ways" {
+    let t = tables()
+    let g = game()
+    ask_shuffle(mut g.st, 8)
+    let _ = run(mut g, 6.0)
+    let scrambled = read_cube(g.st)
+    let answer = solve(t.moves, t.far, scrambled, 22, 200000)
+    assert take_answer(mut g.st, answer, false)
+    ask_play(mut g.st, false)
+    let _ = run(mut g, 1.0)
+    assert g.fr[F_SOL_POS] <= 1.0
+    let at = g.fr[F_SOL_POS]
+    ask_step(mut g.st, false)
+    let _ = run(mut g, 1.0)
+    assert g.fr[F_SOL_POS] == at + 1.0
+    ask_step(mut g.st, true)
+    let _ = run(mut g, 1.0)
+    ask_step(mut g.st, true)
+    let _ = run(mut g, 1.0)
+    assert g.fr[F_SOL_POS] == std.f32.max(0.0, at - 1.0)
+    if at <= 1.0 { assert read_cube(g.st) == scrambled }
+}
+
+test "a hint names the first move and plays nothing" {
+    let t = tables()
+    let g = game()
+    ask_shuffle(mut g.st, 8)
+    let _ = run(mut g, 6.0)
+    let scrambled = read_cube(g.st)
+    let answer = solve(t.moves, t.far, scrambled, 22, 200000)
+    assert take_answer(mut g.st, answer, true)
+    let _ = run(mut g, 1.0)
+    assert g.fr[F_HINT_MOVE] == answer[0].to_f32() && read_cube(g.st) == scrambled && g.fr[F_ASSIST] == 1.0
+}
+
+/// Drags from a point on the cube by (dx, dy) on screen, seen from straight in front.
+fn drag(mut g: Game, from: V3, dx: f32, dy: f32) {
+    g.st[S_YAW] = 0.0
+    g.st[S_PITCH] = 0.0
+    let (x, y) = on_screen(camera(g.st), from)
+    assert finger_down(mut g.st, x, y)
+    for k in 1..=10 { finger_move(mut g.st, x + dx * k.to_f32() / 10.0, y + dy * k.to_f32() / 10.0) }
+    finger_up(mut g.st, true)
+    let _ = run(mut g, 0.6)
+}
+
+test "dragging a column or row turns the face it belongs to" {
+    // The front's right column pulled up is R; pulled down is R'.
+    let g = game()
+    drag(mut g, v3(1.0, 0.0, 1.5), 0.0, 0.25)
+    assert read_cube(g.st) == Cube.solved().turned(3)
+    drag(mut g, v3(1.0, 0.0, 1.5), 0.0, -0.25)
+    assert read_cube(g.st).is_solved()
+    // The front's top row pushed left is U; the left column pulled down is L; the bottom row pushed right is D.
+    drag(mut g, v3(0.0, 1.0, 1.5), -0.25, 0.0)
+    assert read_cube(g.st) == Cube.solved().turned(0)
+    let h = game()
+    drag(mut h, v3(-1.0, 0.0, 1.5), 0.0, -0.25)
+    assert read_cube(h.st) == Cube.solved().turned(12)
+    let k = game()
+    drag(mut k, v3(0.0, -1.0, 1.5), 0.25, 0.0)
+    assert read_cube(k.st) == Cube.solved().turned(9)
+}
+
+test "a small nudge springs back, and the middle layer looks around instead" {
+    let g = game()
+    drag(mut g, v3(1.0, 0.0, 1.5), 0.0, 0.03)
+    assert read_cube(g.st).is_solved() && g.fr[F_MOVES] == 0.0
+    drag(mut g, v3(0.0, 0.0, 1.5), 0.0, 0.25)
+    assert read_cube(g.st).is_solved() && g.st[S_PITCH] != 0.0
+}
+
+test "the frame carries each small cube's colours" {
+    let g = game()
+    let _ = run(mut g, 0.1)
+    // The last small cube sits at (1, 1, 1): up, right and front show, the rest do not.
+    let at = F_INST + 25 * 9
+    assert g.fr[at] == 1.0 && g.fr[at + 1] == 1.0 && g.fr[at + 2] == 1.0
+    assert g.fr[at + 3] == 0.0 && g.fr[at + 4] == 1.0 && g.fr[at + 5] == 2.0
+    assert g.fr[at + 6] == 6.0 && g.fr[at + 7] == 6.0 && g.fr[at + 8] == 6.0
+}
+
+test "calm mode makes no drops and no beat" {
+    let g = game()
+    set_calm(mut g.st, true)
+    ask_shuffle(mut g.st, 4)
+    for _ in 0..600 {
+        tick(mut g.st, 0.016667, 1.6, mut g.fr)
+        assert g.fr[F_BEAT] == 0.0
+        for i in 0..PARTS { assert g.fr[F_PART + i * 4 + 3] == 0.0 }
+    }
+}
