@@ -1,0 +1,834 @@
+/// Everything that moves: turns in progress, the camera, the drag of a finger, drops of blood,
+/// the heartbeat. It all lives in one array of numbers that the page owns, because a Blood
+/// module keeps nothing between calls. `tick` moves it on and writes the frame to draw.
+namespace rubedo
+
+// ---- The state array ----
+pub const STATE_LEN: u64 = 1140
+const S_CUBE: u64 = 1
+const S_YAW: u64 = 41
+const S_PITCH: u64 = 42
+const S_ASPECT: u64 = 43
+const S_YAW_V: u64 = 44
+const S_PITCH_V: u64 = 45
+const S_IDLE: u64 = 46
+const S_TIME: u64 = 47
+const S_MODE: u64 = 48
+const S_T_FACE: u64 = 49
+const S_T_FROM: u64 = 50
+const S_T_TO: u64 = 51
+const S_T_Q: u64 = 52
+const S_T_T: u64 = 53
+const S_T_DUR: u64 = 54
+const S_T_KIND: u64 = 55
+const S_T_HELD: u64 = 56
+const S_Q_LEN: u64 = 57
+const S_Q_HEAD: u64 = 58
+const S_ZOOM: u64 = 59
+const S_Q: u64 = 60
+const Q_CAP: u64 = 64
+const S_SOL_LEN: u64 = 124
+const S_SOL_POS: u64 = 125
+const S_SOL_PLAY: u64 = 126
+const S_SOL_SPEED: u64 = 127
+const S_SOL: u64 = 128
+const SOL_CAP: u64 = 32
+const S_HIST_LEN: u64 = 160
+const S_HIST: u64 = 161
+const HIST_CAP: u64 = 256
+const S_TIMER_ON: u64 = 417
+const S_ELAPSED: u64 = 418
+const S_MOVES: u64 = 419
+const S_ARMED: u64 = 420
+const S_ASSIST: u64 = 421
+const S_BEAT_PH: u64 = 422
+const S_BEAT_RATE: u64 = 423
+const S_SINCE: u64 = 425
+const S_CALM: u64 = 426
+const S_HINT: u64 = 427
+const S_SLOSH: u64 = 429
+const S_SLOSH_V: u64 = 430
+const S_SWAY: u64 = 431
+const S_SWAY_V: u64 = 432
+const S_SPIN: u64 = 433
+const S_RNG_LO: u64 = 434
+const S_RNG_HI: u64 = 435
+const S_DRAG: u64 = 436
+const S_D_X0: u64 = 437
+const S_D_Y0: u64 = 438
+const S_D_X: u64 = 439
+const S_D_Y: u64 = 440
+const S_D_FACE: u64 = 441
+const S_D_HIT: u64 = 442
+const S_D_UX: u64 = 445
+const S_D_UY: u64 = 446
+const S_D_K: u64 = 447
+const S_EV: u64 = 450
+const S_SHAKE: u64 = 458
+const S_NEXT_DRIP: u64 = 459
+const S_PART: u64 = 460
+pub const PARTS: u64 = 80
+const S_RIP: u64 = 1100
+pub const RIPPLES: u64 = 8
+const S_RIP_NEXT: u64 = 1132
+const S_PART_NEXT: u64 = 1133
+
+// ---- The frame array ----
+pub const FRAME_LEN: u64 = 680
+const F_VIEW: u64 = 0
+const F_EYE: u64 = 16
+const F_TIME: u64 = 19
+const F_BEAT: u64 = 20
+const F_FLOOD: u64 = 21
+const F_T_FACE: u64 = 22
+const F_T_ANGLE: u64 = 23
+const F_HINT: u64 = 24
+const F_SLOSH: u64 = 25
+const F_SWAY: u64 = 26
+const F_SPIN: u64 = 27
+const F_SHAKE: u64 = 28
+const F_CALM: u64 = 29
+const F_SINCE: u64 = 30
+const F_RATE: u64 = 31
+const F_MODE: u64 = 32
+const F_ELAPSED: u64 = 33
+const F_MOVES: u64 = 34
+const F_SOL_LEN: u64 = 35
+const F_SOL_POS: u64 = 36
+const F_SOL_PLAY: u64 = 37
+const F_HINT_MOVE: u64 = 38
+const F_TIMER_ON: u64 = 39
+const F_ASSIST: u64 = 40
+const F_BUSY: u64 = 41
+const F_HIST: u64 = 42
+const F_ARMED: u64 = 43
+const F_SOLVED: u64 = 44
+const F_EV: u64 = 48
+const F_SOL: u64 = 56
+const F_INST: u64 = 88
+const F_PART: u64 = 322
+const F_RIP: u64 = 642
+
+// Events, counted until the next frame carries them out.
+const EV_TURN: u64 = 0
+const EV_LAND: u64 = 1
+const EV_SOLVED: u64 = 2
+const EV_LUB: u64 = 3
+const EV_DUB: u64 = 4
+const EV_SCRAMBLED: u64 = 5
+const EV_SNAP: u64 = 6
+
+// Modes.
+const FREE: f32 = 0.0
+const SCRAMBLING: f32 = 1.0
+const RACING: f32 = 2.0
+const SOLVING: f32 = 3.0
+
+// Kinds of turn.
+const BY_HAND: u64 = 0
+const BY_SCRAMBLE: u64 = 1
+const BY_SOLVER: u64 = 2
+const BY_SOLVER_BACK: u64 = 3
+const BY_UNDO: u64 = 4
+
+pub const FLOOR: f32 = -2.35
+const HALF: f32 = 1.5
+const FOV_TAN: f32 = 0.31
+
+fn whole(x: f32) -> u64 { if x <= 0.0 { 0 } else { (x + 0.5).to_i64().to_u64() } }
+fn flag(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+
+// ---- The cube inside the state ----
+
+pub fn read_cube(st: [f32]) -> Cube {
+    let c = Cube.solved()
+    for i in 0..8 {
+        c.cp[i] = whole(st[S_CUBE + i]).to_u8()
+        c.co[i] = whole(st[S_CUBE + 8 + i]).to_u8()
+    }
+    for i in 0..12 {
+        c.ep[i] = whole(st[S_CUBE + 16 + i]).to_u8()
+        c.eo[i] = whole(st[S_CUBE + 28 + i]).to_u8()
+    }
+    c
+}
+
+fn write_cube(mut st: [f32], c: Cube) {
+    for i in 0..8 {
+        st[S_CUBE + i] = c.cp[i].to_f32()
+        st[S_CUBE + 8 + i] = c.co[i].to_f32()
+    }
+    for i in 0..12 {
+        st[S_CUBE + 16 + i] = c.ep[i].to_f32()
+        st[S_CUBE + 28 + i] = c.eo[i].to_f32()
+    }
+}
+
+// ---- Chance ----
+
+@overflow(wrap)
+fn chance(mut st: [f32]) -> f32 {
+    let s: u64 = whole(st[S_RNG_HI]) * 65536 + whole(st[S_RNG_LO])
+    s = (s * 1664525 + 1013904223) % 4294967296
+    st[S_RNG_LO] = (s % 65536).to_f32()
+    st[S_RNG_HI] = (s / 65536).to_f32()
+    (s / 256).to_f32() / 16777216.0
+}
+
+fn between(mut st: [f32], lo: f32, hi: f32) -> f32 { lo + (hi - lo) * chance(mut st) }
+
+// ---- Start ----
+
+pub fn start(mut st: [f32], seed: u64) requires st.len() >= STATE_LEN {
+    for i in 0..STATE_LEN { st[i] = 0.0 }
+    write_cube(mut st, Cube.solved())
+    st[S_YAW] = 0.62
+    st[S_PITCH] = 0.48
+    st[S_ASPECT] = 1.6
+    st[S_ZOOM] = 1.0
+    st[S_T_FACE] = -1.0
+    st[S_HINT] = -1.0
+    st[S_SOL_SPEED] = 1.0
+    st[S_BEAT_RATE] = 0.9
+    st[S_SINCE] = 99.0
+    st[S_RNG_LO] = (seed % 65536).to_f32()
+    st[S_RNG_HI] = (seed / 65536 % 65536).to_f32()
+    st[S_NEXT_DRIP] = 1.5
+}
+
+// ---- The camera ----
+
+struct Camera { eye: V3, right: V3, up: V3, ahead: V3, aspect: f32 }
+
+fn distance(st: [f32]) -> f32 {
+    let a = st[S_ASPECT]
+    let fit: f32 = if a < 1.15 { 1.15 / a } else { 1.0 }
+    10.2 * fit * st[S_ZOOM]
+}
+
+fn camera(st: [f32]) -> Camera {
+    let (sy, cy) = std.f32.sin_cos(st[S_YAW])
+    let (sp, cp) = std.f32.sin_cos(st[S_PITCH])
+    let d = distance(st)
+    let look = v3(0.0, -0.18, 0.0)
+    let eye = look.plus(v3(d * cp * sy, d * sp, d * cp * cy))
+    let ahead = look.minus(eye).unit()
+    let right = ahead.cross(v3(0.0, 1.0, 0.0)).unit()
+    let up = right.cross(ahead)
+    Camera { eye, right, up, ahead, aspect: st[S_ASPECT] }
+}
+
+/// A point on screen as (x, y): y from -1 to 1 bottom to top, x in the same units, so wider than that.
+fn on_screen(cam: Camera, p: V3) -> (f32, f32) {
+    let d = p.minus(cam.eye)
+    let depth = std.f32.max(d.dot(cam.ahead), 0.01)
+    (d.dot(cam.right) / (depth * FOV_TAN), d.dot(cam.up) / (depth * FOV_TAN))
+}
+
+/// The view and projection as one column-major 4x4, the way GL wants it.
+fn write_view(cam: Camera, mut fr: [f32]) {
+    let near: f32 = 0.5
+    let far: f32 = 80.0
+    let fy = 1.0 / FOV_TAN
+    let fx = fy / cam.aspect
+    let a = (far + near) / (near - far)
+    let b = 2.0 * far * near / (near - far)
+    let r = cam.right
+    let u = cam.up
+    let f = cam.ahead
+    let e = cam.eye
+    // Rows of the view matrix are right, up and -ahead; the projection scales them.
+    fr[F_VIEW + 0] = fx * r.x
+    fr[F_VIEW + 1] = fy * u.x
+    fr[F_VIEW + 2] = 0.0 - a * f.x
+    fr[F_VIEW + 3] = f.x
+    fr[F_VIEW + 4] = fx * r.y
+    fr[F_VIEW + 5] = fy * u.y
+    fr[F_VIEW + 6] = 0.0 - a * f.y
+    fr[F_VIEW + 7] = f.y
+    fr[F_VIEW + 8] = fx * r.z
+    fr[F_VIEW + 9] = fy * u.z
+    fr[F_VIEW + 10] = 0.0 - a * f.z
+    fr[F_VIEW + 11] = f.z
+    fr[F_VIEW + 12] = 0.0 - fx * r.dot(e)
+    fr[F_VIEW + 13] = 0.0 - fy * u.dot(e)
+    fr[F_VIEW + 14] = a * f.dot(e) + b
+    fr[F_VIEW + 15] = 0.0 - f.dot(e)
+    fr[F_EYE] = e.x
+    fr[F_EYE + 1] = e.y
+    fr[F_EYE + 2] = e.z
+}
+
+// ---- Drops and ripples ----
+
+fn drop(mut st: [f32], p: V3, v: V3, size: f32) {
+    let i = whole(st[S_PART_NEXT]) % PARTS
+    st[S_PART_NEXT] = ((i + 1) % PARTS).to_f32()
+    let at = S_PART + i * 8
+    st[at] = p.x
+    st[at + 1] = p.y
+    st[at + 2] = p.z
+    st[at + 3] = v.x
+    st[at + 4] = v.y
+    st[at + 5] = v.z
+    st[at + 6] = size
+    st[at + 7] = 1.0
+}
+
+fn ripple(mut st: [f32], x: f32, z: f32, strength: f32) {
+    let i = whole(st[S_RIP_NEXT]) % RIPPLES
+    st[S_RIP_NEXT] = ((i + 1) % RIPPLES).to_f32()
+    let at = S_RIP + i * 4
+    st[at] = x
+    st[at + 1] = z
+    st[at + 2] = 0.0
+    st[at + 3] = strength
+}
+
+fn move_drops(mut st: [f32], dt: f32) {
+    for i in 0..PARTS {
+        let at = S_PART + i * 8
+        if st[at + 7] > 0.0 {
+            st[at + 4] = st[at + 4] - 13.0 * dt
+            st[at] = st[at] + st[at + 3] * dt
+            st[at + 1] = st[at + 1] + st[at + 4] * dt
+            st[at + 2] = st[at + 2] + st[at + 5] * dt
+            if st[at + 1] < FLOOR {
+                st[at + 7] = 0.0
+                ripple(mut st, st[at], st[at + 2], st[at + 6])
+                st[S_EV + EV_LAND] = st[S_EV + EV_LAND] + 1.0
+            }
+        }
+    }
+    for i in 0..RIPPLES {
+        let at = S_RIP + i * 4
+        if st[at + 3] > 0.0 {
+            st[at + 2] = st[at + 2] + dt
+            if st[at + 2] > 4.0 { st[at + 3] = 0.0 }
+        }
+    }
+}
+
+/// Blood flung off the rim of a face as it stops.
+fn fling(mut st: [f32], face: u64, quarters: f32, count: u64) {
+    let n = face_out(face)
+    let a = face_across(face)
+    let d = face_down(face)
+    let way: f32 = if quarters < 0.0 { -1.0 } else { 1.0 }
+    for _ in 0..count {
+        let (s, c) = std.f32.sin_cos(between(mut st, 0.0, 6.2832))
+        let out = a.times(c).plus(d.times(s))
+        // Clockwise seen from outside is against the right-hand turn about the face's own direction.
+        let along = out.cross(n).times(way)
+        let p = n.times(between(mut st, 0.7, 1.4)).plus(out.times(2.0))
+        let v = along.times(between(mut st, 1.5, 4.2)).plus(out.times(between(mut st, 0.6, 2.2))).plus(v3(0.0, between(mut st, 0.5, 2.5), 0.0))
+        drop(mut st, p, v, between(mut st, 0.05, 0.11))
+    }
+}
+
+/// The burst when the cube comes right.
+fn burst(mut st: [f32]) {
+    for _ in 0..56 {
+        let (s, c) = std.f32.sin_cos(between(mut st, 0.0, 6.2832))
+        let lift = between(mut st, -0.2, 1.0)
+        let flat = std.f32.sqrt(std.f32.max(0.0, 1.0 - lift * lift))
+        let dir = v3(c * flat, lift, s * flat)
+        drop(mut st, dir.times(1.9), dir.times(between(mut st, 2.5, 7.5)).plus(v3(0.0, 2.5, 0.0)), between(mut st, 0.05, 0.14))
+    }
+    ripple(mut st, 0.0, 0.0, 0.6)
+}
+
+// ---- Turns ----
+
+fn busy(st: [f32]) -> bool { st[S_T_FACE] >= 0.0 || st[S_Q_LEN] > st[S_Q_HEAD] }
+
+fn begin(mut st: [f32], face: u64, to: f32, kind: u64, seconds: f32) {
+    st[S_T_FACE] = face.to_f32()
+    st[S_T_FROM] = 0.0
+    st[S_T_TO] = to
+    st[S_T_Q] = 0.0
+    st[S_T_T] = 0.0
+    st[S_T_DUR] = seconds
+    st[S_T_KIND] = kind.to_f32()
+    st[S_T_HELD] = 0.0
+    st[S_EV + EV_TURN] = st[S_EV + EV_TURN] + 1.0
+}
+
+/// A move as the quarters to turn: 1, 2 or -1.
+fn quarters_of(mv: u64) -> f32 { if mv % 3 == 0 { 1.0 } else if mv % 3 == 1 { 2.0 } else { -1.0 } }
+
+fn begin_move(mut st: [f32], mv: u64, kind: u64) {
+    let pace: f32 = if kind == BY_SCRAMBLE { 0.085 } else if kind == BY_SOLVER || kind == BY_SOLVER_BACK { 0.34 / st[S_SOL_SPEED] } else { 0.17 }
+    let longer: f32 = if mv % 3 == 1 { 1.35 } else { 1.0 }
+    begin(mut st, mv / 3, quarters_of(mv), kind, pace * longer)
+}
+
+fn queue(mut st: [f32], mv: u64, kind: u64) {
+    if st[S_Q_LEN] == st[S_Q_HEAD] {
+        st[S_Q_LEN] = 0.0
+        st[S_Q_HEAD] = 0.0
+    }
+    let n = whole(st[S_Q_LEN])
+    if n < Q_CAP {
+        st[S_Q + n] = (kind * 18 + mv).to_f32()
+        st[S_Q_LEN] = (n + 1).to_f32()
+    }
+}
+
+fn drop_solution(mut st: [f32]) {
+    st[S_SOL_LEN] = 0.0
+    st[S_SOL_POS] = 0.0
+    st[S_SOL_PLAY] = 0.0
+    if st[S_MODE] == SOLVING { st[S_MODE] = if st[S_ARMED] > 0.0 || st[S_TIMER_ON] > 0.0 { RACING } else { FREE } }
+}
+
+fn celebrate(mut st: [f32], by_hand: bool) {
+    st[S_SINCE] = 0.0
+    st[S_EV + EV_SOLVED] = if by_hand && st[S_ASSIST] == 0.0 { 1.0 } else { 2.0 }
+    st[S_TIMER_ON] = 0.0
+    st[S_ARMED] = 0.0
+    st[S_MODE] = FREE
+    st[S_SOL_PLAY] = 0.0
+    if st[S_CALM] == 0.0 { burst(mut st) }
+}
+
+/// The turn has arrived: change the cube and keep the books.
+fn land(mut st: [f32]) {
+    let face = whole(st[S_T_FACE])
+    let kind = whole(st[S_T_KIND])
+    let to = st[S_T_TO]
+    let turns = (whole(to + 8.0)) % 4
+    st[S_T_FACE] = -1.0
+    st[S_T_Q] = 0.0
+    if turns == 0 { return }
+    let mv = face * 3 + turns - 1
+    let was_racing = st[S_MODE] == RACING || st[S_MODE] == SOLVING
+    let c = read_cube(st).turned(mv)
+    write_cube(mut st, c)
+    st[S_HINT] = -1.0
+    st[S_EV + EV_SNAP] = st[S_EV + EV_SNAP] + 1.0
+    st[S_SHAKE] = if kind == BY_SCRAMBLE { 0.25 } else { 0.5 }
+    if st[S_CALM] == 0.0 { fling(mut st, face, to, if kind == BY_SCRAMBLE { 1 } else { 3 }) }
+    if kind == BY_HAND {
+        let n = whole(st[S_HIST_LEN])
+        if n < HIST_CAP {
+            st[S_HIST + n] = mv.to_f32()
+            st[S_HIST_LEN] = (n + 1).to_f32()
+        }
+        st[S_MOVES] = st[S_MOVES] + 1.0
+        if st[S_ARMED] > 0.0 {
+            st[S_ARMED] = 0.0
+            st[S_TIMER_ON] = 1.0
+        }
+    } else if kind == BY_UNDO {
+        st[S_MOVES] = st[S_MOVES] + 1.0
+    } else if kind == BY_SOLVER {
+        st[S_SOL_POS] = st[S_SOL_POS] + 1.0
+    } else if kind == BY_SOLVER_BACK {
+        st[S_SOL_POS] = std.f32.max(0.0, st[S_SOL_POS] - 1.0)
+    }
+    if kind != BY_SCRAMBLE && kind != BY_SOLVER_BACK && was_racing && c.is_solved() {
+        celebrate(mut st, kind == BY_HAND || kind == BY_UNDO)
+    }
+}
+
+fn ease(kind: u64, t: f32) -> f32 {
+    if kind == BY_SCRAMBLE { return t * t * (3.0 - 2.0 * t) }
+    // Settle a little past the mark and come back, like something with weight.
+    let u = 1.0 - t
+    let over: f32 = if kind == BY_HAND { 1.2 } else { 1.9 }
+    1.0 - u * u * u + sway(t, over)
+}
+
+/// A lean back at the start and a little too far at the end; nothing at either end itself.
+fn sway(t: f32, amount: f32) -> f32 {
+    let u = 1.0 - t
+    amount * 1.4 * t * t * u * u * (t - 0.35)
+}
+
+fn move_turn(mut st: [f32], dt: f32) {
+    if st[S_T_FACE] < 0.0 {
+        if st[S_Q_LEN] > st[S_Q_HEAD] {
+            let e = whole(st[S_Q + whole(st[S_Q_HEAD])])
+            st[S_Q_HEAD] = st[S_Q_HEAD] + 1.0
+            begin_move(mut st, e % 18, e / 18)
+        } else if st[S_MODE] == SCRAMBLING {
+            st[S_MODE] = RACING
+            st[S_ARMED] = 1.0
+            st[S_EV + EV_SCRAMBLED] = 1.0
+        } else if st[S_MODE] == SOLVING && st[S_SOL_PLAY] > 0.0 && st[S_SOL_POS] < st[S_SOL_LEN] {
+            begin_move(mut st, whole(st[S_SOL + whole(st[S_SOL_POS])]), BY_SOLVER)
+        }
+    }
+    if st[S_T_FACE] < 0.0 || st[S_T_HELD] > 0.0 { return }
+    let before = st[S_T_Q]
+    st[S_T_T] = st[S_T_T] + dt / std.f32.max(st[S_T_DUR], 0.01)
+    if st[S_T_T] >= 1.0 {
+        st[S_T_Q] = st[S_T_TO]
+        st[S_SPIN] = 0.0
+        land(mut st)
+    } else {
+        let e = ease(whole(st[S_T_KIND]), st[S_T_T])
+        st[S_T_Q] = st[S_T_FROM] + (st[S_T_TO] - st[S_T_FROM]) * e
+        st[S_SPIN] = (st[S_T_Q] - before) / std.f32.max(dt, 0.001)
+    }
+}
+
+// ---- What the player asks for ----
+
+/// A turn from the keyboard or a button.
+pub fn ask_move(mut st: [f32], mv: u64) requires mv < 18 {
+    if st[S_MODE] == SCRAMBLING || st[S_T_HELD] > 0.0 { return }
+    if st[S_MODE] == SOLVING { drop_solution(mut st) }
+    st[S_IDLE] = 0.0
+    queue(mut st, mv, BY_HAND)
+}
+
+pub fn ask_shuffle(mut st: [f32], seed: u64) {
+    if st[S_T_HELD] > 0.0 { return }
+    st[S_SOL_LEN] = 0.0
+    st[S_SOL_POS] = 0.0
+    st[S_SOL_PLAY] = 0.0
+    st[S_Q_LEN] = 0.0
+    st[S_Q_HEAD] = 0.0
+    st[S_HIST_LEN] = 0.0
+    st[S_HINT] = -1.0
+    st[S_MODE] = SCRAMBLING
+    st[S_TIMER_ON] = 0.0
+    st[S_ARMED] = 0.0
+    st[S_ELAPSED] = 0.0
+    st[S_MOVES] = 0.0
+    st[S_ASSIST] = 0.0
+    st[S_IDLE] = 0.0
+    for mv in scramble(seed, 25) { queue(mut st, mv.to_u64(), BY_SCRAMBLE) }
+}
+
+pub fn ask_undo(mut st: [f32]) {
+    let n = whole(st[S_HIST_LEN])
+    if n == 0 || busy(st) || st[S_MODE] == SCRAMBLING || st[S_MODE] == SOLVING { return }
+    st[S_HIST_LEN] = (n - 1).to_f32()
+    queue(mut st, undo_of(whole(st[S_HIST + n - 1])), BY_UNDO)
+}
+
+/// Takes the solver's answer for the cube as it stands. `hint` shows the first move and plays nothing.
+/// False when the answer does not fit the cube any more.
+pub fn take_answer(mut st: [f32], answer: [u8], hint: bool) -> bool {
+    if busy(st) || answer.len() > SOL_CAP || st[S_MODE] == SCRAMBLING { return false }
+    let c = read_cube(st)
+    for mv in answer {
+        if mv >= 18u8 { return false }
+        c = c.turned(mv.to_u64())
+    }
+    if !c.is_solved() || answer.len() == 0 { return false }
+    st[S_ASSIST] = 1.0
+    if hint {
+        st[S_HINT] = answer[0].to_f32()
+        return true
+    }
+    for i in 0..answer.len() { st[S_SOL + i] = answer[i].to_f32() }
+    st[S_SOL_LEN] = answer.len().to_f32()
+    st[S_SOL_POS] = 0.0
+    st[S_SOL_PLAY] = 1.0
+    st[S_MODE] = SOLVING
+    st[S_TIMER_ON] = 0.0
+    st[S_ARMED] = 0.0
+    st[S_HINT] = -1.0
+    true
+}
+
+pub fn ask_play(mut st: [f32], on: bool) {
+    if st[S_MODE] == SOLVING { st[S_SOL_PLAY] = flag(on) }
+}
+
+/// One move of the answer forwards (`back` false) or backwards, pausing the playback.
+pub fn ask_step(mut st: [f32], back: bool) {
+    if st[S_MODE] != SOLVING || busy(st) { return }
+    st[S_SOL_PLAY] = 0.0
+    let pos = whole(st[S_SOL_POS])
+    if back {
+        if pos > 0 { begin_move(mut st, undo_of(whole(st[S_SOL + pos - 1])), BY_SOLVER_BACK) }
+    } else if pos < whole(st[S_SOL_LEN]) {
+        begin_move(mut st, whole(st[S_SOL + pos]), BY_SOLVER)
+    }
+}
+
+pub fn set_speed(mut st: [f32], speed: f32) { st[S_SOL_SPEED] = std.f32.clamp(speed, 0.25, 6.0) }
+pub fn set_calm(mut st: [f32], on: bool) { st[S_CALM] = flag(on) }
+
+pub fn ask_zoom(mut st: [f32], by: f32) { st[S_ZOOM] = std.f32.clamp(st[S_ZOOM] * by, 0.6, 1.9) }
+
+pub fn ask_orbit(mut st: [f32], dx: f32, dy: f32) {
+    st[S_YAW] = st[S_YAW] - dx
+    st[S_PITCH] = std.f32.clamp(st[S_PITCH] + dy, -1.35, 1.35)
+    st[S_YAW_V] = 0.0 - dx * 30.0
+    st[S_IDLE] = 0.0
+}
+
+// ---- The finger ----
+
+/// Where a ray from the eye through a point on screen meets the cube: the face and the point, if it does.
+fn touch(cam: Camera, x: f32, y: f32) -> Option<(u64, V3)> {
+    let dir = cam.ahead.plus(cam.right.times(x * FOV_TAN)).plus(cam.up.times(y * FOV_TAN)).unit()
+    let enter: f32 = -1000.0
+    let leave: f32 = 1000.0
+    let face: u64 = 0
+    for axis in 0..3 {
+        let o = cam.eye.along(axis)
+        let d = dir.along(axis)
+        if std.f32.abs(d) < 0.00001 {
+            if std.f32.abs(o) > HALF { return .None }
+        } else {
+            let a = (0.0 - HALF - o) / d
+            let b = (HALF - o) / d
+            let near = std.f32.min(a, b)
+            if near > enter {
+                enter = near
+                // Coming in along +d means entering through the face that looks back along -d.
+                face = face_of(axis, d < 0.0)
+            }
+            leave = std.f32.min(leave, std.f32.max(a, b))
+        }
+    }
+    if enter > leave || enter < 0.0 { return .None }
+    .Some((face, cam.eye.plus(dir.times(enter))))
+}
+
+const DRAG_NONE: f32 = 0.0
+const DRAG_ORBIT: f32 = 1.0
+const DRAG_WAIT: f32 = 2.0
+const DRAG_TURN: f32 = 3.0
+
+/// A finger or mouse button goes down at a point on screen. True when it landed on the cube.
+pub fn finger_down(mut st: [f32], x: f32, y: f32) -> bool {
+    st[S_D_X0] = x
+    st[S_D_Y0] = y
+    st[S_D_X] = x
+    st[S_D_Y] = y
+    st[S_IDLE] = 0.0
+    st[S_DRAG] = DRAG_ORBIT
+    if busy(st) || st[S_MODE] == SCRAMBLING { return false }
+    if touch(camera(st), x, y) is .Some(hit) {
+        st[S_DRAG] = DRAG_WAIT
+        st[S_D_FACE] = hit.0.to_f32()
+        st[S_D_HIT] = hit.1.x
+        st[S_D_HIT + 1] = hit.1.y
+        st[S_D_HIT + 2] = hit.1.z
+        return true
+    }
+    false
+}
+
+/// Decides which layer a drag turns, once it has gone far enough to tell.
+fn decide(mut st: [f32], dx: f32, dy: f32) {
+    let cam = camera(st)
+    let touched = whole(st[S_D_FACE])
+    let n = face_out(touched)
+    let hit = v3(st[S_D_HIT], st[S_D_HIT + 1], st[S_D_HIT + 2])
+    let (hx, hy) = on_screen(cam, hit)
+    let best: f32 = -1.0
+    let best_axis: u64 = 0
+    let ux: f32 = 0.0
+    let uy: f32 = 0.0
+    let span: f32 = 1.0
+    for axis in 0..3 {
+        if std.f32.abs(n.along(axis)) < 0.5 {
+            let (px, py) = on_screen(cam, hit.plus(axis_dir(axis).times(0.5)))
+            let sx = px - hx
+            let sy = py - hy
+            let len = std.f32.max(std.f32.sqrt(sx * sx + sy * sy), 0.0001)
+            let fit = std.f32.abs(dx * sx + dy * sy) / len
+            if fit > best {
+                best = fit
+                best_axis = axis
+                ux = sx / len
+                uy = sy / len
+                span = len * 2.0
+            }
+        }
+    }
+    // The layer turns about the third axis: neither the touched face's nor the drag's.
+    let about: u64 = 3 - best_axis - (if std.f32.abs(n.x) > 0.5 { 0 } else if std.f32.abs(n.y) > 0.5 { 1 } else { 2 })
+    let side = hit.along(about)
+    if std.f32.abs(side) < 0.5 {
+        // The middle layer has no face of its own to turn. Look around instead.
+        st[S_DRAG] = DRAG_ORBIT
+        return
+    }
+    let face = face_of(about, side > 0.0)
+    let grip = face_out(face).cross(n).dot(axis_dir(best_axis))
+    st[S_D_UX] = ux
+    st[S_D_UY] = uy
+    st[S_D_K] = (0.0 - grip) / (span * 2.0)
+    if st[S_MODE] == SOLVING { drop_solution(mut st) }
+    begin(mut st, face, 0.0, BY_HAND, 0.15)
+    st[S_T_HELD] = 1.0
+    st[S_DRAG] = DRAG_TURN
+}
+
+pub fn finger_move(mut st: [f32], x: f32, y: f32) {
+    let dx = x - st[S_D_X0]
+    let dy = y - st[S_D_Y0]
+    st[S_IDLE] = 0.0
+    if st[S_DRAG] == DRAG_ORBIT {
+        ask_orbit(mut st, (x - st[S_D_X]) * 1.5, (y - st[S_D_Y]) * -1.5)
+    } else if st[S_DRAG] == DRAG_WAIT {
+        if dx * dx + dy * dy > 0.0016 { decide(mut st, dx, dy) }
+    }
+    if st[S_DRAG] == DRAG_TURN {
+        let before = st[S_T_Q]
+        st[S_T_Q] = std.f32.clamp(st[S_D_K] * (dx * st[S_D_UX] + dy * st[S_D_UY]), -2.0, 2.0)
+        st[S_SPIN] = (st[S_T_Q] - before) * 60.0
+    }
+    st[S_D_X] = x
+    st[S_D_Y] = y
+}
+
+/// The finger lifts. `keep` false throws the drag away.
+pub fn finger_up(mut st: [f32], keep: bool) {
+    if st[S_DRAG] == DRAG_TURN {
+        let q = st[S_T_Q]
+        // A third of the way is enough to mean it; a flick carries it over too.
+        let lean = q + std.f32.clamp(st[S_SPIN] * 0.04, -0.3, 0.3)
+        let to: f32 = if !keep { 0.0 } else if lean > 0.0 { std.f32.floor(lean + 0.67) } else { 0.0 - std.f32.floor(0.67 - lean) }
+        st[S_T_FROM] = q
+        st[S_T_TO] = std.f32.clamp(to, -2.0, 2.0)
+        st[S_T_T] = 0.0
+        st[S_T_DUR] = 0.14
+        st[S_T_HELD] = 0.0
+    }
+    st[S_DRAG] = DRAG_NONE
+}
+
+// ---- Time ----
+
+fn heart(mut st: [f32], dt: f32) -> f32 {
+    let want: f32 = if st[S_MODE] == SOLVING { 2.1 } else if st[S_MODE] == SCRAMBLING { 1.8 } else if st[S_TIMER_ON] > 0.0 { 1.25 } else { 0.9 }
+    st[S_BEAT_RATE] = st[S_BEAT_RATE] + (want - st[S_BEAT_RATE]) * std.f32.min(1.0, dt * 1.2)
+    let before = st[S_BEAT_PH]
+    let ph = before + st[S_BEAT_RATE] * dt
+    if ph >= 1.0 {
+        ph = ph - std.f32.floor(ph)
+        st[S_EV + EV_LUB] = 1.0
+    } else if before < 0.3 && ph >= 0.3 {
+        st[S_EV + EV_DUB] = 1.0
+    }
+    st[S_BEAT_PH] = ph
+    std.f32.max(thump(ph / 0.2), 0.6 * thump((ph - 0.3) / 0.2))
+}
+
+/// One thump: up fast, down slow, over the stretch 0 to 1.
+fn thump(t: f32) -> f32 {
+    if t < 0.0 || t > 1.0 { 0.0 } else if t < 0.2 { t / 0.2 } else { let u = 1.0 - (t - 0.2) / 0.8; u * u }
+}
+
+/// The swell after solving: up in half a second, gone in six.
+fn flood(since: f32) -> f32 {
+    std.f32.smoothstep(0.0, 0.5, since) * (1.0 - std.f32.smoothstep(1.4, 6.0, since))
+}
+
+/// Moves everything on by `dt` seconds and writes the frame to draw.
+pub fn tick(mut st: [f32], dt_in: f32, aspect: f32, mut fr: [f32]) requires st.len() >= STATE_LEN && fr.len() >= FRAME_LEN {
+    let dt = std.f32.clamp(dt_in, 0.0, 0.05)
+    let calm = st[S_CALM] > 0.0
+    st[S_ASPECT] = std.f32.clamp(aspect, 0.3, 4.0)
+    st[S_TIME] = st[S_TIME] + dt
+    st[S_IDLE] = st[S_IDLE] + dt
+    st[S_SINCE] = std.f32.min(st[S_SINCE] + dt, 99.0)
+    if st[S_TIMER_ON] > 0.0 { st[S_ELAPSED] = st[S_ELAPSED] + dt }
+
+    move_turn(mut st, dt)
+
+    // The camera coasts after a drag, and drifts round when left alone.
+    if st[S_DRAG] != DRAG_ORBIT {
+        st[S_YAW] = st[S_YAW] + st[S_YAW_V] * dt
+        st[S_YAW_V] = st[S_YAW_V] * std.f32.max(0.0, 1.0 - dt * 5.0)
+        if !calm && st[S_DRAG] == DRAG_NONE {
+            let drift: f32 = if st[S_MODE] == SOLVING || st[S_MODE] == SCRAMBLING { 0.22 } else { 0.07 * std.f32.smoothstep(3.0, 7.0, st[S_IDLE]) }
+            st[S_YAW] = st[S_YAW] + drift * dt
+        }
+    }
+
+    // The liquid in the stickers lags behind the turning and swings back.
+    let push = st[S_SPIN] * 0.9
+    st[S_SLOSH_V] = st[S_SLOSH_V] + (push - st[S_SLOSH] * 60.0 - st[S_SLOSH_V] * 5.0) * dt
+    st[S_SLOSH] = std.f32.clamp(st[S_SLOSH] + st[S_SLOSH_V] * dt, -1.0, 1.0)
+    st[S_SWAY_V] = st[S_SWAY_V] + (st[S_YAW_V] * 0.5 - st[S_SWAY] * 40.0 - st[S_SWAY_V] * 4.0) * dt
+    st[S_SWAY] = std.f32.clamp(st[S_SWAY] + st[S_SWAY_V] * dt, -1.0, 1.0)
+    if st[S_T_FACE] < 0.0 { st[S_SPIN] = st[S_SPIN] * std.f32.max(0.0, 1.0 - dt * 10.0) }
+    st[S_SHAKE] = st[S_SHAKE] * std.f32.max(0.0, 1.0 - dt * 9.0)
+
+    // A slow drip from under the cube.
+    if !calm {
+        st[S_NEXT_DRIP] = st[S_NEXT_DRIP] - dt
+        if st[S_NEXT_DRIP] <= 0.0 {
+            st[S_NEXT_DRIP] = between(mut st, 0.9, 3.2)
+            let x = std.f32.floor(between(mut st, 0.0, 2.999)) - 1.0
+            let z = std.f32.floor(between(mut st, 0.0, 2.999)) - 1.0
+            drop(mut st, v3(x * 1.02 + between(mut st, -0.3, 0.3), -1.52, z * 1.02 + between(mut st, -0.3, 0.3)), v3(0.0, -0.2, 0.0), between(mut st, 0.06, 0.1))
+        }
+    }
+    move_drops(mut st, dt)
+    let beat = heart(mut st, dt)
+
+    // ---- The frame ----
+    write_view(camera(st), mut fr)
+    fr[F_TIME] = st[S_TIME]
+    fr[F_BEAT] = if calm { 0.0 } else { beat }
+    fr[F_FLOOD] = flood(st[S_SINCE])
+    fr[F_T_FACE] = st[S_T_FACE]
+    fr[F_T_ANGLE] = st[S_T_Q] * -1.5707964
+    fr[F_HINT] = if st[S_HINT] >= 0.0 { std.f32.floor(st[S_HINT] / 3.0) } else { -1.0 }
+    fr[F_HINT_MOVE] = st[S_HINT]
+    fr[F_SLOSH] = if calm { 0.0 } else { st[S_SLOSH] }
+    fr[F_SWAY] = if calm { 0.0 } else { st[S_SWAY] }
+    fr[F_SPIN] = st[S_SPIN]
+    fr[F_SHAKE] = if calm { 0.0 } else { st[S_SHAKE] }
+    fr[F_CALM] = st[S_CALM]
+    fr[F_SINCE] = st[S_SINCE]
+    fr[F_RATE] = st[S_BEAT_RATE]
+    fr[F_MODE] = st[S_MODE]
+    fr[F_ELAPSED] = st[S_ELAPSED]
+    fr[F_MOVES] = st[S_MOVES]
+    fr[F_SOL_LEN] = st[S_SOL_LEN]
+    fr[F_SOL_POS] = st[S_SOL_POS]
+    fr[F_SOL_PLAY] = st[S_SOL_PLAY]
+    fr[F_TIMER_ON] = st[S_TIMER_ON]
+    fr[F_ASSIST] = st[S_ASSIST]
+    fr[F_BUSY] = flag(busy(st))
+    fr[F_HIST] = st[S_HIST_LEN]
+    fr[F_ARMED] = st[S_ARMED]
+    let c = read_cube(st)
+    fr[F_SOLVED] = flag(c.is_solved())
+    for i in 0..8 {
+        fr[F_EV + i] = st[S_EV + i]
+        st[S_EV + i] = 0.0
+    }
+    for i in 0..SOL_CAP { fr[F_SOL + i] = st[S_SOL + i] }
+
+    // Each small cube: where it sits, and the colour on each of its six sides (6 for none).
+    for i in 0..27 {
+        if i != 13 {
+            let slot = if i < 13 { i } else { i - 1 }
+            let at = F_INST + slot * 9
+            fr[at] = (i % 3).to_f32() - 1.0
+            fr[at + 1] = (i / 3 % 3).to_f32() - 1.0
+            fr[at + 2] = (i / 9).to_f32() - 1.0
+            for k in 0..6 { fr[at + 3 + k] = 6.0 }
+        }
+    }
+    let colours = c.stickers()
+    for s in 0..54 {
+        let i = cubie_at(sticker_home(s))
+        let slot = if i < 13 { i } else { i - 1 }
+        fr[F_INST + slot * 9 + 3 + s / 9] = colours[s].to_f32()
+    }
+    for i in 0..PARTS {
+        let from = S_PART + i * 8
+        let to = F_PART + i * 4
+        fr[to] = st[from]
+        fr[to + 1] = st[from + 1]
+        fr[to + 2] = st[from + 2]
+        fr[to + 3] = if st[from + 7] > 0.0 { st[from + 6] } else { 0.0 }
+    }
+    for i in 0..(RIPPLES * 4) { fr[F_RIP + i] = st[S_RIP + i] }
+}
