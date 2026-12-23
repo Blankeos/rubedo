@@ -21,3 +21,7 @@ build: wasm
 [doc('Time the solver inside the module')]
 bench: wasm
     node scripts/bench.mjs
+
+[doc('Put dist/ on Cloudflare as static files. This makes the game public.')]
+deploy: build
+    bunx wrangler deploy
