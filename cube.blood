@@ -1,0 +1,129 @@
+/// The cube as eight corners and twelve edges: which piece sits in each place, and how it is turned.
+/// Centres never move, because only the six outer faces turn.
+///
+/// Corner places: URF UFL ULB UBR DFR DLF DBL DRB.
+/// Edge places: UR UF UL UB DR DF DL DB FR FL BL BR.
+/// Faces and colours: U R F D L B, numbered 0 to 5.
+namespace rubedo
+
+@derive(Copy, Eq)
+pub struct Cube { cp: [u8; 8], co: [u8; 8], ep: [u8; 12], eo: [u8; 12] }
+
+pub fn Cube.solved() -> Cube {
+    Cube {
+        cp: [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8]
+        co: [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+        ep: [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8, 10u8, 11u8]
+        eo: [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    }
+}
+
+/// One clockwise quarter turn of a face, as the cube it makes from a solved one.
+pub fn quarter(face: u64) -> Cube requires face < 6 {
+    let z8: [u8; 8] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    let z12: [u8; 12] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    match face {
+        0 => Cube { cp: [3u8, 0u8, 1u8, 2u8, 4u8, 5u8, 6u8, 7u8], co: z8
+                    ep: [3u8, 0u8, 1u8, 2u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8, 10u8, 11u8], eo: z12 }
+        1 => Cube { cp: [4u8, 1u8, 2u8, 0u8, 7u8, 5u8, 6u8, 3u8], co: [2u8, 0u8, 0u8, 1u8, 1u8, 0u8, 0u8, 2u8]
+                    ep: [8u8, 1u8, 2u8, 3u8, 11u8, 5u8, 6u8, 7u8, 4u8, 9u8, 10u8, 0u8], eo: z12 }
+        2 => Cube { cp: [1u8, 5u8, 2u8, 3u8, 0u8, 4u8, 6u8, 7u8], co: [1u8, 2u8, 0u8, 0u8, 2u8, 1u8, 0u8, 0u8]
+                    ep: [0u8, 9u8, 2u8, 3u8, 4u8, 8u8, 6u8, 7u8, 1u8, 5u8, 10u8, 11u8]
+                    eo: [0u8, 1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 1u8, 1u8, 0u8, 0u8] }
+        3 => Cube { cp: [0u8, 1u8, 2u8, 3u8, 5u8, 6u8, 7u8, 4u8], co: z8
+                    ep: [0u8, 1u8, 2u8, 3u8, 5u8, 6u8, 7u8, 4u8, 8u8, 9u8, 10u8, 11u8], eo: z12 }
+        4 => Cube { cp: [0u8, 2u8, 6u8, 3u8, 4u8, 1u8, 5u8, 7u8], co: [0u8, 1u8, 2u8, 0u8, 0u8, 2u8, 1u8, 0u8]
+                    ep: [0u8, 1u8, 10u8, 3u8, 4u8, 5u8, 9u8, 7u8, 8u8, 2u8, 6u8, 11u8], eo: z12 }
+        _ => Cube { cp: [0u8, 1u8, 3u8, 7u8, 4u8, 5u8, 2u8, 6u8], co: [0u8, 0u8, 1u8, 2u8, 0u8, 0u8, 2u8, 1u8]
+                    ep: [0u8, 1u8, 2u8, 11u8, 4u8, 5u8, 6u8, 10u8, 8u8, 9u8, 3u8, 7u8]
+                    eo: [0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 1u8, 1u8] }
+    }
+}
+
+/// `a`, then `b`.
+pub fn Cube.then(a: Cube, b: Cube) -> Cube {
+    let c = a
+    for i in 0..8 {
+        let from = b.cp[i].to_u64()
+        c.cp[i] = a.cp[from]
+        c.co[i] = (a.co[from] + b.co[i]) % 3u8
+    }
+    for i in 0..12 {
+        let from = b.ep[i].to_u64()
+        c.ep[i] = a.ep[from]
+        c.eo[i] = (a.eo[from] + b.eo[i]) % 2u8
+    }
+    c
+}
+
+/// A move is a face and a number of clockwise quarter turns: `face * 3 + turns - 1`, 0 to 17.
+pub fn Cube.turned(c: Cube, mv: u64) -> Cube requires mv < 18 {
+    let q = quarter(mv / 3)
+    let out = c
+    for _ in 0..(mv % 3 + 1) { out = out.then(q) }
+    out
+}
+
+/// The move that undoes `mv`.
+pub fn undo_of(mv: u64) -> u64 requires mv < 18 { mv / 3 * 3 + 2 - mv % 3 }
+
+pub fn Cube.is_solved(c: Cube) -> bool { c == Cube.solved() }
+
+/// Whether the cube can be reached by turning faces: every piece once, twists and flips adding up,
+/// and the two permutations of equal parity.
+pub fn Cube.is_reachable(c: Cube) -> bool {
+    let seen_c: u64 = 0
+    let twist: u64 = 0
+    for i in 0..8 {
+        if c.cp[i] > 7u8 || c.co[i] > 2u8 { return false }
+        seen_c = seen_c | (1u64 << c.cp[i].to_u64())
+        twist = twist + c.co[i].to_u64()
+    }
+    let seen_e: u64 = 0
+    let flip: u64 = 0
+    for i in 0..12 {
+        if c.ep[i] > 11u8 || c.eo[i] > 1u8 { return false }
+        seen_e = seen_e | (1u64 << c.ep[i].to_u64())
+        flip = flip + c.eo[i].to_u64()
+    }
+    if seen_c != 255 || seen_e != 4095 || twist % 3 != 0 || flip % 2 != 0 { return false }
+    let swaps: u64 = 0
+    for i in 0..8 { for j in (i + 1)..8 { if c.cp[i] > c.cp[j] { swaps = swaps + 1 } } }
+    for i in 0..12 { for j in (i + 1)..12 { if c.ep[i] > c.ep[j] { swaps = swaps + 1 } } }
+    swaps % 2 == 0
+}
+
+/// The three stickers of each corner place and the two of each edge place, as sticker numbers.
+/// Stickers run U1..U9 R1..R9 F1..F9 D1..D9 L1..L9 B1..B9, each face read like a page.
+const CORNER_STICKERS: [u8; 24] = [
+    8u8, 9u8, 20u8,   6u8, 18u8, 38u8,   0u8, 36u8, 47u8,   2u8, 45u8, 11u8
+    29u8, 26u8, 15u8,   27u8, 44u8, 24u8,   33u8, 53u8, 42u8,   35u8, 17u8, 51u8
+]
+const EDGE_STICKERS: [u8; 24] = [
+    5u8, 10u8,   7u8, 19u8,   3u8, 37u8,   1u8, 46u8,   32u8, 16u8,   28u8, 25u8
+    30u8, 43u8,   34u8, 52u8,   23u8, 12u8,   21u8, 41u8,   50u8, 39u8,   48u8, 14u8
+]
+
+/// The colour (0 to 5) of each of the 54 stickers.
+pub fn Cube.stickers(c: Cube) -> [u8; 54] {
+    let out: [u8; 54] = [
+        0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,   1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8
+        2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8,   3u8, 3u8, 3u8, 3u8, 3u8, 3u8, 3u8, 3u8, 3u8
+        4u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8,   5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8
+    ]
+    for i in 0..8 {
+        let piece = c.cp[i].to_u64()
+        let turn = c.co[i].to_u64()
+        for n in 0..3 {
+            out[CORNER_STICKERS[i * 3 + (n + turn) % 3].to_u64()] = CORNER_STICKERS[piece * 3 + n] / 9u8
+        }
+    }
+    for i in 0..12 {
+        let piece = c.ep[i].to_u64()
+        let turn = c.eo[i].to_u64()
+        for n in 0..2 {
+            out[EDGE_STICKERS[i * 2 + (n + turn) % 2].to_u64()] = EDGE_STICKERS[piece * 2 + n] / 9u8
+        }
+    }
+    out
+}
