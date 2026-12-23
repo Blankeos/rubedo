@@ -2,14 +2,16 @@
 
 const NOTES = ["U", "R", "F", "D", "L", "B"];
 
-export function createSound() {
-  let ctx = null, master = null, wet = null, noise = null, muted = false, lastDrip = 0;
+// `given` is a context to draw the sound into instead of the speakers, for recordings.
+export function createSound(given = null) {
+  let ctx = null, master = null, wet = null, noise = null, muted = false, lastDrip = -1, shift = 0;
+  const now = () => ctx.currentTime + shift;
 
   const start = () => {
     if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    ctx = new AC();
+    if (!AC && !given) return;
+    ctx = given || new AC();
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 0.8;
     const squash = ctx.createDynamicsCompressor();
@@ -32,7 +34,7 @@ export function createSound() {
   const out = (node, room = 0) => { node.connect(master); if (room) { const g = ctx.createGain(); g.gain.value = room; node.connect(g).connect(wet); } };
 
   const tone = (freq, to, seconds, level, type = "sine", room = 0, at = 0) => {
-    const t = ctx.currentTime + at;
+    const t = now() + at;
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type;
     o.frequency.setValueAtTime(freq, t);
@@ -45,7 +47,7 @@ export function createSound() {
   };
 
   const hiss = (freq, q, seconds, level, room = 0, at = 0, sweepTo = 0) => {
-    const t = ctx.currentTime + at;
+    const t = now() + at;
     const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = noise; s.loop = true;
     f.type = "bandpass"; f.Q.value = q;
@@ -58,10 +60,12 @@ export function createSound() {
     s.start(t, Math.random() * 0.5); s.stop(t + seconds + 0.02);
   };
 
-  const ready = () => ctx && ctx.state === "running" && !muted;
+  const ready = () => ctx && (given || ctx.state === "running") && !muted;
 
   return {
     start,
+    // Places the next sounds this many seconds into a recording.
+    at(seconds) { shift = seconds; },
     get muted() { return muted; },
     setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : 0.8, ctx.currentTime, 0.03); },
     // A layer starts to move: a wet slide.
@@ -75,8 +79,8 @@ export function createSound() {
       if (!fast) hiss(520, 0.9, 0.09, 0.05, 0.5, 0.012, 260);
     },
     drip() {
-      if (!ready() || ctx.currentTime - lastDrip < 0.07) return;
-      lastDrip = ctx.currentTime;
+      if (!ready() || now() - lastDrip < 0.07) return;
+      lastDrip = now();
       const f = 620 + Math.random() * 700;
       tone(f, f * 2.1, 0.07, 0.035, "sine", 0.9);
       tone(f * 0.5, f * 0.32, 0.05, 0.03, "sine", 0.6, 0.012);
@@ -91,7 +95,7 @@ export function createSound() {
       hiss(200, 0.4, 1.6, 0.2, 0.8, 0, 3200);
       tone(55, 41, 2.4, 0.5, "sine", 0.3);
       [146.83, 220, 293.66, 369.99, 440].forEach((f, i) => {
-        const t = ctx.currentTime + 0.12 + i * 0.07;
+        const t = now() + 0.12 + i * 0.07;
         const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
         o.type = "sawtooth"; o.frequency.value = f; o.detune.value = (i % 2 ? 7 : -7);
         lp.type = "lowpass"; lp.frequency.setValueAtTime(300, t); lp.frequency.exponentialRampToValueAtTime(2600, t + 0.9); lp.frequency.exponentialRampToValueAtTime(400, t + 4.2);
