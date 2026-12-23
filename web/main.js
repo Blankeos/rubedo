@@ -165,7 +165,7 @@ async function main() {
   };
   const playSeed = () => { const n = seedOf($("seed").value.trim().toLowerCase()); if (n === null) { toast("That code isn't a scramble."); return; } sound.start(); shuffle(n); panel(false); };
   $("seedGo").onclick = playSeed;
-  $("seed").onkeydown = (ev) => { if (ev.key === "Enter") playSeed(); ev.stopPropagation(); };
+  $("seed").onkeydown = (ev) => { if (ev.key === "Enter") playSeed(); };
   $("seedCopy").onclick = async () => {
     const link = location.origin + location.pathname + "#" + ($("seed").value.trim().toLowerCase() || codeOf(seed));
     try { await navigator.clipboard.writeText(link); toast("Link copied."); } catch { toast(link, 6); }
@@ -211,6 +211,7 @@ async function main() {
 
   // ---- Keys ----
   addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { panel(false); return; }
     if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.target.matches("input, select")) return;
     const k = ev.key.toLowerCase();
     const face = FACES.toLowerCase().indexOf(k);
@@ -228,7 +229,6 @@ async function main() {
     else if (k === "arrowright") e.rb_orbit(pSt, nSt, 0.18, 0);
     else if (k === "arrowup") e.rb_orbit(pSt, nSt, 0, 0.14);
     else if (k === "arrowdown") e.rb_orbit(pSt, nSt, 0, -0.14);
-    else if (k === "escape") panel(false);
     else return;
     if (k.startsWith("arrow")) ev.preventDefault();
   });
@@ -288,18 +288,22 @@ async function main() {
     }
   };
 
+  // Every sound goes through here, so a recording can note it down and play it back later.
+  const heard = [];
+  let filmed = 0;
+  const say = (name, ...args) => { sound[name](...args); if (filming) heard.push([filmed, name, args]); };
   const hear = (f) => {
     const fast = f[F.MODE] === MODE.SCRAMBLING;
     const pulse = Math.min(1, Math.max(0, (f[F.RATE] - 0.9) / 1.2));
-    if (f[F.EV + EV.TURN]) sound.turn(fast);
-    if (f[F.EV + EV.SNAP]) sound.snap(fast);
-    for (let i = 0; i < Math.min(3, f[F.EV + EV.LAND]); i++) sound.drip();
-    if (f[F.EV + EV.LUB]) sound.lub(pulse);
-    if (f[F.EV + EV.DUB]) sound.dub(pulse);
-    if (f[F.EV + EV.SCRAMBLED]) sound.scrambled();
+    if (f[F.EV + EV.TURN]) say("turn", fast);
+    if (f[F.EV + EV.SNAP]) say("snap", fast);
+    for (let i = 0; i < Math.min(3, f[F.EV + EV.LAND]); i++) say("drip");
+    if (f[F.EV + EV.LUB]) say("lub", pulse);
+    if (f[F.EV + EV.DUB]) say("dub", pulse);
+    if (f[F.EV + EV.SCRAMBLED]) say("scrambled");
     const solved = f[F.EV + EV.SOLVED];
     if (solved) {
-      sound.solved();
+      say("solved");
       if (solved === 1) {
         const first = keepBest(f[F.ELAPSED], f[F.MOVES]);
         toast(`Solved in <b>${clock(f[F.ELAPSED])}</b>, ${f[F.MOVES]} moves${first ? ". Your best." : ""}`, 7);
@@ -347,7 +351,19 @@ async function main() {
   // For recording and tests: step the game by hand, a fixed slice of time at a go.
   window.rubedo = {
     film(on = true) { filming = on; if (!on) { last = 0; requestAnimationFrame(loop); } },
-    advance(frames = 1, dt = 1 / 60) { for (let i = 0; i < frames; i++) step(dt); return Array.from(frame().subarray(F.MODE, F.EV)); },
+    advance(frames = 1, dt = 1 / 60) { for (let i = 0; i < frames; i++) { step(dt); filmed += dt; } return Array.from(frame().subarray(F.MODE, F.EV)); },
+    // The sound of everything filmed so far, as 16-bit samples at 48 kHz in two channels.
+    async soundtrack() {
+      const rate = 48000, offline = new OfflineAudioContext(2, Math.ceil((filmed + 5) * rate), rate), track = createSound(offline);
+      track.start();
+      for (const [t, name, args] of heard) { track.at(t); track[name](...args); }
+      const made = await offline.startRendering();
+      const l = made.getChannelData(0), r = made.getChannelData(1), pcm = new Int16Array(l.length * 2);
+      for (let i = 0; i < l.length; i++) { pcm[i * 2] = Math.max(-1, Math.min(1, l[i])) * 32767; pcm[i * 2 + 1] = Math.max(-1, Math.min(1, r[i])) * 32767; }
+      let text = ""; const bytes = new Uint8Array(pcm.buffer);
+      for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(text);
+    },
     shuffle, solve, frame: () => Array.from(frame()), quality: () => level, size: () => renderer.size,
     turn: (mv) => e.rb_move(pSt, nSt, mv),
     orbit: (dx, dy) => e.rb_orbit(pSt, nSt, dx, dy),
