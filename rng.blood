@@ -1,0 +1,22 @@
+/// A small seeded generator (SplitMix64), so a seed gives the same scramble on every machine.
+namespace rubedo
+
+@derive(Copy, Eq)
+pub struct Rng { state: u64 }
+
+pub fn Rng.seeded(seed: u64) -> Rng { Rng { state: seed } }
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u64 {
+    r.state = r.state + 0x9E3779B97F4A7C15
+    let z = r.state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}
+
+/// A whole number below `n`.
+pub fn Rng.below(mut r: Rng, n: u64) -> u64 requires n > 0 { r.next() % n }
+
+/// A number from 0 up to, not including, 1.
+pub fn Rng.unit(mut r: Rng) -> f32 { (r.next() >> 40).to_f32() / 16777216.0f32 }
