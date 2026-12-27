@@ -27,7 +27,7 @@ The game is written in [Blood](https://github.com/anomalyco/blood) and compiled 
 
 ## Run it
 
-You need [Blood](https://github.com/anomalyco/blood) 0.0.20, [just](https://just.systems), Python 3 and `wasm-ld` (the one that comes with rustup is found by itself).
+You need [Blood](https://github.com/anomalyco/blood) 0.0.25, [just](https://just.systems), Python 3 and `wasm-ld` (the one that comes with rustup is found by itself).
 
 ```sh
 just dev     # build, then serve at http://localhost:8137
